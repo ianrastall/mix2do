@@ -115,6 +115,7 @@ fn a_44_1_khz_file_is_resampled_with_its_silent_head_found_and_peaks_written() {
     let peaks = PeakData::load(&dir.path().join("cache").join(&r.peaks_file)).unwrap();
     assert_eq!(peaks.frames, r.frames);
     assert_eq!(peaks.momentary_lufs.len() as i64, r.frames / 9600);
+    assert_eq!(peaks.beats, Some(Vec::new())); // looked for, and a tone has none
     let (mut lo, mut hi) = ([0.0f32; 4], [0.0f32; 4]);
     peaks.columns(0, r.frames as f64 / 4.0, &mut lo, &mut hi);
     assert!((hi[0] - 0.5).abs() <= 0.02, "{}", hi[0]);

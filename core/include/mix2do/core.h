@@ -21,6 +21,7 @@ typedef struct MixCore MixCore;
 typedef struct MixLibrary MixLibrary;
 typedef struct MixProject MixProject;
 typedef struct MixText MixText;
+typedef struct MixBeats MixBeats;
 
 typedef struct { const uint8_t* data; size_t size; } MixStr;
 
@@ -53,6 +54,14 @@ typedef struct {
 typedef struct { int64_t at; double gain; } MixVolumePoint;
 typedef struct { int32_t shape; double u[3], gain[3]; } MixFade;
 
+/* How an entry's beats are laid out. */
+typedef struct {
+    double bpm;     /* a steady tempo, or 0 to follow the beats found in the song */
+    int32_t scale;  /* the found tempo doubled this often, or halved when below 0; -2 to 2 */
+    int64_t anchor; /* a bar starts here, in the track's own time; -1 for the first beat found */
+    int32_t bar;    /* beats in a bar, 1 to 16 */
+} MixBeatSettings;
+
 enum MixMarker { MIX_IN = 0, MIX_INTRO = 1, MIX_OUTRO = 2, MIX_OUT = 3 };
 
 typedef struct {
@@ -65,6 +74,7 @@ typedef struct {
     MixFade fade_in, fade_out;
     const MixVolumePoint* volume;
     size_t volume_count;
+    MixBeatSettings beats;
 } MixEntry;
 
 typedef struct {
@@ -131,6 +141,13 @@ void mix_project_free(MixProject* project);
 int32_t mix_draw(const MixCore* core, const MixProject* project, uint8_t sample, size_t index, double first,
                  double frames_per_column, size_t columns, float* lows, float* highs, float* gains);
 
+/* An entry's beats over its whole track, in the track's own time and in order: none when none were
+   found and no tempo is set. `first_bar` is the first that starts a bar, `bpm` the usual tempo.
+   MIX_PENDING while they are not known; MIX_PEAKS_READY or MIX_ANALYSIS_UPDATED follows. */
+int32_t mix_beats_read(const MixCore* core, const MixProject* project, size_t index, MixBeats** out,
+                       const int64_t** places, size_t* count, size_t* first_bar, double* bpm);
+void mix_beats_free(MixBeats* beats);
+
 int32_t mix_insert(const MixCore* core, size_t at, const uint64_t* tracks, size_t count, uint64_t* first_id);
 int32_t mix_remove(const MixCore* core, const uint64_t* ids, size_t count);
 int32_t mix_reorder(const MixCore* core, const uint64_t* ids, size_t count);
@@ -139,6 +156,7 @@ int32_t mix_set_gain(const MixCore* core, uint64_t id, double db);
 int32_t mix_set_fade(const MixCore* core, uint64_t id, uint8_t fade_in, const MixFade* fade);
 int32_t mix_default_fade(uint8_t fade_in, int32_t shape, MixFade* out);
 int32_t mix_set_volume(const MixCore* core, uint64_t id, const MixVolumePoint* points, size_t count);
+int32_t mix_set_beats(const MixCore* core, uint64_t id, const MixBeatSettings* settings);
 int32_t mix_add_sample(const MixCore* core, uint64_t track, int64_t at, uint64_t* id);
 int32_t mix_move_sample(const MixCore* core, uint64_t id, int64_t at);
 int32_t mix_trim_sample(const MixCore* core, uint64_t id, int64_t trim_in, int64_t trim_out);

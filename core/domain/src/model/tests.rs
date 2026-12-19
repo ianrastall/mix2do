@@ -187,6 +187,7 @@ fn projects_round_trip_through_json_and_drop_tracks_that_are_gone() {
     let second = d.project().playlist[1].id;
     d.set_fade(second, false, custom).unwrap();
     d.add_sample(NewSample { track: 9, length: 2 * S }, 30 * S).unwrap();
+    d.set_beats(second, BeatSettings { bpm: 133.4, scale: -1, anchor: Some(4321), bar: 7 }).unwrap();
 
     let json = save_project(d.project(), |id| format!("hash{id}"));
     let all = |h: &str, _: TrackId| h[4..].parse::<TrackId>().ok();
@@ -225,6 +226,7 @@ fn the_saved_project_in_the_users_format_loads() {
     assert_eq!(p.playlist.len(), 1);
     assert_eq!(p.playlist[0].outro, 2_088_867);
     assert_eq!(p.playlist[0].fade_in.shape, FadeShape::EqualPower);
+    assert_eq!(p.playlist[0].beats, BeatSettings::default());
     let again = save_project(&p, |_| "ebae2447ba24010b6cd68cbec46ebef0".into());
     assert!(again.starts_with("{\n  \"format\": \"mix2do-project\",\n  \"next_id\": 3,"), "{again}");
 }
@@ -366,6 +368,18 @@ fn a_volume_line_is_checked_and_undone() {
 
     assert!(d.undo().unwrap());
     assert!(d.project().playlist[0].volume.is_empty());
+}
+
+#[test]
+fn beat_settings_are_checked_and_undone() {
+    let mut d = Document::default();
+    let id = d.insert(0, &[song(1)]).unwrap();
+    let steady = BeatSettings { bpm: 120.0, anchor: Some(S), ..BeatSettings::default() };
+    d.set_beats(id, steady).unwrap();
+    assert!(d.set_beats(id, BeatSettings { bpm: 1000.0, ..steady }).is_err());
+    assert_eq!(d.project().playlist[0].beats, steady);
+    assert!(d.undo().unwrap());
+    assert_eq!(d.project().playlist[0].beats, BeatSettings::default());
 }
 
 #[test]

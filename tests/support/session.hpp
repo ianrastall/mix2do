@@ -29,8 +29,8 @@ inline bool waitFor(const std::function<bool()>& done)
     return done();
 }
 
-// A 16-bit stereo WAV with a 440 Hz tone. 196 kHz is a rate real files arrive with by mistake.
-inline QString tone(const QString& path, quint32 rate, quint32 seconds)
+// A 16-bit stereo WAV of `sound`, which is given the time in seconds.
+inline QString wav(const QString& path, quint32 rate, quint32 seconds, const std::function<double(double)>& sound)
 {
     QFile file(path);
     REQUIRE(file.open(QIODevice::WriteOnly));
@@ -44,10 +44,25 @@ inline QString tone(const QString& path, quint32 rate, quint32 seconds)
     out.writeRawData("data", 4);
     out << quint32(frames * 4);
     for (quint32 i = 0; i < frames; ++i) {
-        const auto v = static_cast<qint16>(3000 * std::sin(2 * std::numbers::pi * 440 * i / rate));
+        const auto v = static_cast<qint16>(sound(static_cast<double>(i) / rate));
         out << v << v;
     }
     return path;
+}
+
+// A 440 Hz tone. 196 kHz is a rate real files arrive with by mistake.
+inline QString tone(const QString& path, quint32 rate, quint32 seconds)
+{
+    return wav(path, rate, seconds, [](double t) { return 3000 * std::sin(2 * std::numbers::pi * 440 * t); });
+}
+
+// A drum on every beat of 120 BPM, the first one at half a second.
+inline QString drums(const QString& path, quint32 seconds)
+{
+    return wav(path, 48'000, seconds, [](double t) {
+        const double since = std::fmod(t, 0.5);
+        return t < 0.5 ? 0 : 12'000 * std::exp(-since * 30) * std::cos(2 * std::numbers::pi * 90 * since);
+    });
 }
 
 struct Session {
@@ -76,6 +91,12 @@ struct Session {
         for (quint32 i = 0; i < count; ++i) {
             files << tone(folder.filePath(QStringLiteral("song %1.wav").arg(i)), i == 0 ? 196'000 : 48'000, 20 + i);
         }
+        addFiles(files);
+    }
+    // Imports files and puts them in the mix.
+    void addFiles(const QStringList& files)
+    {
+        const auto count = static_cast<size_t>(files.size());
         model.importFiles(files);
         REQUIRE(waitFor([&] { return model.tracks().size() == count && !model.importing(); }));
         QList<quint64> ids;

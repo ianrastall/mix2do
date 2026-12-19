@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use super::beats::BeatSettings;
 use super::constraints::{self, FrameRange};
 use super::fade::Fade;
 use super::layout::{Layout, compute_layout};
@@ -260,6 +261,17 @@ impl Document {
         }
         self.edit(|p| {
             p.playlist[i].volume = points;
+            Ok(())
+        })
+    }
+
+    pub fn set_beats(&mut self, id: EntryId, beats: BeatSettings) -> Result<()> {
+        let i = self.index(id)?;
+        if !beats.valid(self.project.playlist[i].length) {
+            return Err(CoreError::invalid("a tempo must be 20 to 400 beats a minute, and a bar 1 to 16 beats"));
+        }
+        self.edit(|p| {
+            p.playlist[i].beats = beats;
             Ok(())
         })
     }

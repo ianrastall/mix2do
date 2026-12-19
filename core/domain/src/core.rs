@@ -16,9 +16,10 @@ use crate::import::peaks::PeakData;
 use crate::import::queue::ImportQueue;
 use crate::library::{Library, TrackKind, TrackRecord};
 use crate::lock;
+use crate::model::beats::lay_out;
 use crate::model::defaults::{DEFAULT_DEAD_AIR_LU, default_entry};
 use crate::model::project_file::{load_project, save_project};
-use crate::model::{ClipId, Document, EntryId, Frames, NewEntry, NewSample, Project, TrackId};
+use crate::model::{Beats, ClipId, Document, Entry, EntryId, Frames, NewEntry, NewSample, Project, TrackId};
 use crate::saver::Saver;
 use crate::tracklist::{cue_sheet, tracklist};
 
@@ -343,6 +344,17 @@ impl Core {
         // Without a usable peak file the anchors fall back to In and Out.
         let momentary = self.peaks(track).map(|p| p.momentary_lufs.clone()).unwrap_or_default();
         Ok(default_entry(&record, &momentary, lock(&self.document).dead_air_lu))
+    }
+
+    /// An entry's beats. None while they are not known: its peaks are being read (`PeaksReady`
+    /// follows) or the song has not been looked through for them yet (`AnalysisUpdated`).
+    pub fn beats_if_ready(&self, entry: &Entry) -> Option<Beats> {
+        let peaks = self.peaks_if_ready(entry.track);
+        let found = peaks.as_ref().and_then(|p| p.beats.as_deref());
+        if found.is_none() && entry.beats.bpm == 0.0 {
+            return None;
+        }
+        Some(lay_out(&entry.beats, found.unwrap_or_default(), entry.length))
     }
 
     pub fn add_sample(&self, track: TrackId, mix_time: Frames) -> Result<ClipId> {

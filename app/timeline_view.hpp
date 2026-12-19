@@ -32,10 +32,23 @@ public:
     [[nodiscard]] bool showsSegue(qsizetype row) const;
     // Moves the marker, volume point or cursor that was last used by `frames`.
     void nudge(qint64 frames);
+    // Moves it to the next line of the snapping step, or back to the last one.
+    void nudgeToStep(bool forward);
+
+    // Bar numbers under the times, and lines for bars and beats in the songs.
+    [[nodiscard]] bool showsBeats() const { return showBeats_; }
+    void setShowsBeats(bool on);
+    // While this is on, what is dragged, clicked or set at the cursor goes to the nearest line of
+    // the step. Holding Shift leaves the mouse free.
+    [[nodiscard]] bool snaps() const { return snaps_; }
+    void setSnaps(bool on);
+    [[nodiscard]] BeatStep step() const { return step_; }
+    void setStep(BeatStep step);
 
     // Commands at the cursor, for the chosen song. The cursor stays on the same moment of the song.
     void markAtCursor(Marker marker);
     void addVolumePointAtCursor();
+    void startBarAtCursor();
     void removeVolumePoint();
     [[nodiscard]] bool hasVolumePoint() const { return active_.part == Part::point; }
 
@@ -78,7 +91,14 @@ private:
         double top, height, sampleTop, sampleRow;
     };
 
+    [[nodiscard]] double rulerHeight() const;
     [[nodiscard]] Lanes lanes() const;
+    // The song whose beats count at a place of the mix: the chosen one where two overlap, else
+    // the one that starts later.
+    [[nodiscard]] const Entry* songAt(qint64 frame) const;
+    // The nearest line of the step, in a song's own time or in the mix.
+    [[nodiscard]] qint64 snapped(const Entry& e, qint64 local, Qt::KeyboardModifiers keys = {}) const;
+    [[nodiscard]] qint64 snappedInMix(qint64 frame, Qt::KeyboardModifiers keys = {}) const;
     [[nodiscard]] QRectF songRect(const Entry& e) const;
     [[nodiscard]] QRectF sampleRect(const Sample& s) const;
     [[nodiscard]] double x(double frame) const { return (frame - scroll_) / scale_; }
@@ -86,6 +106,8 @@ private:
     [[nodiscard]] Hit hitTest(const QPointF& p) const;
     [[nodiscard]] double volumeY(const Entry& e, const QRectF& r, qint64 local) const;
     void drawRuler(QPainter& painter);
+    void drawBars(QPainter& painter);
+    void drawBeatLines(QPainter& painter, const Entry& e, const QRectF& r);
     void drawSong(QPainter& painter, const Entry& e, qsizetype index);
     void drawMissing(QPainter& painter, const QRectF& r);
     void drawSample(QPainter& painter, const Sample& s, qsizetype index);
@@ -97,13 +119,16 @@ private:
     void updateCursor(const Hit& hit);
     void setActive(const Hit& hit);
     void moveMarker(quint64 id, Marker marker, qint64 local);
-    void movePoint(const QPointF& p);
+    void movePoint(const QPointF& p, Qt::KeyboardModifiers keys);
+    void placePoint(qint64 local);
     void follow();
 
     MainViewModel& model_;
     QScrollBar* bar_;
     double scroll_ = 0; // mix frame at the left edge
     double scale_ = 1; // frames per pixel
+    bool showBeats_ = true, snaps_ = false;
+    BeatStep step_ = BeatStep::quarter;
     bool whole_ = true; // keep the whole mix in view until the user zooms
     Hit hover_, drag_, active_;
     QPointF pressed_;

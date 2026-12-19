@@ -1,5 +1,6 @@
 //! The project: playlist entries with track-local markers, and samples anchored to entries.
 
+use super::beats::BeatSettings;
 use super::fade::{Fade, FadeShape};
 
 /// Frames at 96 kHz. All model times use it.
@@ -81,6 +82,7 @@ pub struct Entry {
     pub fade_out: Fade,
     /// In time order; empty is level.
     pub volume: Vec<VolumePoint>,
+    pub beats: BeatSettings,
 }
 
 impl Default for Entry {
@@ -97,6 +99,7 @@ impl Default for Entry {
             fade_in: Fade::rising(FadeShape::EqualPower),
             fade_out: Fade::falling(FadeShape::EqualPower),
             volume: Vec::new(),
+            beats: BeatSettings::default(),
         }
     }
 }

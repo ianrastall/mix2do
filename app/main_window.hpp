@@ -6,6 +6,8 @@
 #include <functional>
 
 class QAction;
+class QActionGroup;
+class QComboBox;
 class QLabel;
 class QLineEdit;
 class QMenu;
@@ -53,6 +55,8 @@ private:
     void buildPanes();
     void buildMenus();
     void buildSongMenu();
+    void buildBeatCommands(QMenu* edit, QMenu* view);
+    void keepBeatSettings();
     void buildToolBar();
     void buildStatusBar();
     void refreshCommands();
@@ -109,6 +113,10 @@ private:
     QAction *moveUp_ = nullptr, *moveDown_ = nullptr, *removeEntry_ = nullptr;
     QList<QAction*> atCursor_; // need the cursor inside the chosen song
     QList<QAction*> fades_;
+    QAction *snap_ = nullptr, *showBeats_ = nullptr, *followSong_ = nullptr, *steady_ = nullptr;
+    QActionGroup* steps_ = nullptr;
+    QComboBox* step_ = nullptr;
+    QMenu* beats_ = nullptr;
     QPointer<titania::SettingsWindow> settings_;
     bool syncing_ = false;
     bool layoutReady_ = false, closing_ = false, saving_ = false, stopped_ = false;

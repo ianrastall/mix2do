@@ -1,5 +1,6 @@
 //! The project model: playlist, markers, fades, the layout rule, its constraints and history.
 
+pub mod beats;
 pub mod constraints;
 pub mod defaults;
 pub mod document;
@@ -11,6 +12,7 @@ pub mod project_file;
 #[cfg(test)]
 mod tests;
 
+pub use beats::{BeatSettings, Beats};
 pub use constraints::FrameRange;
 pub use document::{Document, NewEntry, NewSample};
 pub use fade::{Fade, FadePoint, FadeShape};

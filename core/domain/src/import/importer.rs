@@ -3,9 +3,10 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use super::analyzer::Analyzer;
+use super::analyzer::{Analyzer, Measurements};
+use super::beats::BeatFinder;
 use super::decoder::Decoder;
-use super::peaks::PeakBuilder;
+use super::peaks::{PeakBuilder, PeakData};
 use super::probe::{ProbeInfo, describe_format, probe};
 use crate::SAMPLE_RATE;
 use crate::engine::resampler::StreamResampler;
@@ -37,8 +38,8 @@ pub const CONVERTED_CACHE_GAIN: f32 = 0.5;
 pub const CONVERTED_CACHE_GAIN_DB: f64 = -6.020_599_913_279_624;
 
 /// Bumped when import starts measuring something new; older tracks are re-analysed from the
-/// cache. 2: momentary loudness series (for the live start and live end anchors).
-pub const CURRENT_ANALYSIS_VERSION: i32 = 2;
+/// cache. 2: momentary loudness series (for the live start and live end anchors). 3: beats.
+pub const CURRENT_ANALYSIS_VERSION: i32 = 3;
 
 pub const SILENCE_THRESHOLD_DBFS: f64 = -60.0;
 
@@ -86,15 +87,41 @@ impl Input {
     }
 }
 
-/// One block of 96 kHz audio into the measurements, the peaks and the cache file.
-fn consume(
-    frames: &[f32],
-    analyzer: &mut Analyzer,
-    peaks: &mut PeakBuilder,
-    writer: &mut Option<FlacWriter>,
-) -> Result<()> {
-    analyzer.add(frames)?;
-    peaks.add(frames);
+/// Everything import learns from a song's audio.
+struct Study {
+    analyzer: Analyzer,
+    peaks: PeakBuilder,
+    beats: BeatFinder,
+}
+
+impl Study {
+    fn new() -> Result<Self> {
+        Ok(Self {
+            analyzer: Analyzer::new(SILENCE_THRESHOLD_DBFS)?,
+            peaks: PeakBuilder::default(),
+            beats: BeatFinder::default(),
+        })
+    }
+
+    fn add(&mut self, frames: &[f32]) -> Result<()> {
+        self.analyzer.add(frames)?;
+        self.peaks.add(frames);
+        self.beats.add(frames);
+        Ok(())
+    }
+
+    fn finish(self) -> (Measurements, PeakData) {
+        let m = self.analyzer.finish();
+        let mut data = self.peaks.finish();
+        data.momentary_lufs.clone_from(&m.momentary_lufs);
+        data.beats = Some(self.beats.finish());
+        (m, data)
+    }
+}
+
+/// One block of 96 kHz audio into the measurements and the cache file.
+fn consume(frames: &[f32], study: &mut Study, writer: &mut Option<FlacWriter>) -> Result<()> {
+    study.add(frames)?;
     if let Some(w) = writer.as_mut() {
         w.write(frames, CONVERTED_CACHE_GAIN)?;
     }
@@ -164,8 +191,7 @@ pub fn import_file(
         )?)
     };
 
-    let mut analyzer = Analyzer::new(SILENCE_THRESHOLD_DBFS)?;
-    let mut peaks = PeakBuilder::default();
+    let mut study = Study::new()?;
     let mut done: i64 = 0;
     let mut buffer = vec![0.0f32; CHUNK_FRAMES * 2];
     let mut last_report = Instant::now();
@@ -184,7 +210,7 @@ pub fn import_file(
             Some(r) => r.process(&buffer[..2 * n])?,
             None => &buffer[..2 * n],
         };
-        consume(frames, &mut analyzer, &mut peaks, &mut writer)?;
+        consume(frames, &mut study, &mut writer)?;
         done += (frames.len() / 2) as i64;
         if last_report.elapsed() > Duration::from_millis(250) {
             last_report = Instant::now();
@@ -197,10 +223,10 @@ pub fn import_file(
         d.finish()?;
     }
     if let Some(r) = resampler.as_mut() {
-        consume(r.finish()?, &mut analyzer, &mut peaks, &mut writer)?;
+        consume(r.finish()?, &mut study, &mut writer)?;
     }
 
-    let m = analyzer.finish();
+    let (m, peak_data) = study.finish();
     if m.frames == 0 {
         return Err(CoreError::internal("the file contains no audio"));
     }
@@ -208,8 +234,6 @@ pub fn import_file(
         Some(w) => w.finish()?,
         None => 0,
     };
-    let mut peak_data = peaks.finish();
-    peak_data.momentary_lufs = m.momentary_lufs.clone();
     peak_data.save(&peaks_part)?;
 
     if !in_place {
@@ -251,7 +275,7 @@ pub fn import_file(
     })
 }
 
-/// Rebuilds a track's peak file (waveform and loudness series) from the audio it plays, undoing the
+/// Rebuilds a track's peak file (waveform, loudness series and beats) from the audio it plays, undoing the
 /// cache gain so the analysis sees the original level. Measurements in the library are unchanged.
 pub fn reanalyze_cache(cache_dir: &Path, track: &TrackRecord, cancelled: &dyn Fn() -> bool) -> Result<()> {
     let peaks_path = cache_dir.join(&track.peaks_file);
@@ -262,8 +286,7 @@ pub fn reanalyze_cache(cache_dir: &Path, track: &TrackRecord, cancelled: &dyn Fn
 
     let mut input = Input::InPlace(AudioReader::open(&track.audio_path(|f| cache_dir.join(f)))?);
     let undo_gain = 10f64.powf(-track.cache_gain_db / 20.0) as f32;
-    let mut analyzer = Analyzer::new(SILENCE_THRESHOLD_DBFS)?;
-    let mut peaks = PeakBuilder::default();
+    let mut study = Study::new()?;
     let mut buffer = vec![0.0f32; CHUNK_FRAMES * 2];
     loop {
         if cancelled() {
@@ -276,13 +299,10 @@ pub fn reanalyze_cache(cache_dir: &Path, track: &TrackRecord, cancelled: &dyn Fn
         for v in &mut buffer[..2 * n] {
             *v *= undo_gain;
         }
-        analyzer.add(&buffer[..2 * n])?;
-        peaks.add(&buffer[..2 * n]);
+        study.add(&buffer[..2 * n])?;
     }
 
-    let mut data = peaks.finish();
-    data.momentary_lufs = analyzer.finish().momentary_lufs;
-    data.save(&part)?;
+    study.finish().1.save(&part)?;
     rename_replacing(&part, &peaks_path)?;
     parts.committed = true;
     Ok(())

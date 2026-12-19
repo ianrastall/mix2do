@@ -88,6 +88,47 @@ TEST_CASE("a segue preview plays the overlap of two songs and stops where they m
     CHECK(s.problems.isEmpty());
 }
 
+TEST_CASE("a song's beats are found, and can be changed and undone")
+{
+    Session s;
+    s.addFiles({ drums(s.folder.filePath(QStringLiteral("drums.wav")), 20), tone(s.folder.filePath(QStringLiteral("tone.wav")), 48'000, 20) });
+    MainViewModel& m = s.model;
+    const auto titled = [&](const QString& title) { return std::ranges::find(m.entries(), title, &Entry::title)->id; };
+    const quint64 song = titled(QStringLiteral("drums")), held = titled(QStringLiteral("tone"));
+    REQUIRE(waitFor([&] { return m.beats(song) && m.beats(held); }));
+    CHECK(m.beats(held)->isEmpty());
+
+    const BeatGrid* grid = m.beats(song);
+    CHECK(grid->bpm() == Catch::Approx(120).margin(0.1));
+    for (int beat = 4; beat < 36; ++beat) {
+        const qint64 drum = sampleRate / 2 * (beat + 1);
+        CHECK(std::abs(grid->snap(drum + sampleRate / 10, BeatStep::quarter) - drum) < sampleRate / 100);
+    }
+    CHECK(m.beats(song) == grid); // kept, not made again
+
+    m.scaleTempo(song, false);
+    CHECK(m.beats(song)->bpm() == Catch::Approx(60).margin(0.1));
+    m.undo();
+    CHECK(m.beats(song)->bpm() == Catch::Approx(120).margin(0.1));
+
+    m.setSteady(song, true);
+    CHECK(m.entry(song)->beats.bpm == Catch::Approx(120).margin(0.1));
+    m.setTempo(song, 90);
+    m.setBeatsInBar(song, 3);
+    m.setBarStart(song, 5 * sampleRate);
+    grid = m.beats(song);
+    CHECK(grid->snap(5 * sampleRate + 9000, BeatStep::bar) == 5 * sampleRate);
+    CHECK(grid->next(5 * sampleRate, BeatStep::bar, true) == 7 * sampleRate);
+    m.setSteady(song, false);
+    CHECK(m.beats(song)->bpm() == Catch::Approx(120).margin(0.1));
+    CHECK(m.beats(song)->beatsInBar() == 3);
+
+    // A tempo can be given to a song in which no beat was found.
+    m.setTempo(held, 100);
+    CHECK(m.beats(held)->bpm() == 100);
+    CHECK(s.problems.isEmpty());
+}
+
 TEST_CASE("songs go from files to a mix that is edited, undone and saved")
 {
     Session s;

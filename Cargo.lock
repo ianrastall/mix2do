@@ -458,25 +458,26 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "mix2do-cli"
-version = "0.1.5"
+version = "0.2.0"
 dependencies = [
  "mixcore",
 ]
 
 [[package]]
 name = "mix2do_bridge"
-version = "0.1.5"
+version = "0.2.0"
 dependencies = [
  "mixcore",
 ]
 
 [[package]]
 name = "mixcore"
-version = "0.1.5"
+version = "0.2.0"
 dependencies = [
  "cpal",
  "ebur128",
  "libflac-sys",
+ "realfft",
  "rubato",
  "rusqlite",
  "serde_json",

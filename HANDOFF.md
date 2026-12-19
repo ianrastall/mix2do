@@ -1,5 +1,15 @@
 # Handoff
 
+## 19 December 2026 · 0.2.0
+
+Bars and beats. Import finds the beats of every song, the timeline shows its bars under the times, and while **Snap** is on, what is dragged, clicked or set at the cursor goes to the nearest line of a step: a bar, 1/2, 1/4, 1/8, 1/16, 1/32 or a triplet. Shift places freely. Beats follow the song where it speeds up or slows down; each song in a mix can have a steady tempo instead, half or double the found one, another number of beats in a bar, and its bars starting elsewhere.
+
+Songs imported before this are read once more in the background when the app opens, about 1.5 seconds each. Mixes are saved as file format 3, which 0.1.5 does not open.
+
+What the beat finder does not know: which beat is the first of a bar (it takes the first one it finds) and how many beats a bar has (it takes 4). It can also settle on half or double the tempo. There was no list of true beats to check it against. On the 20 Rush songs the tempos of the steady ones keep to within about 1 BPM over the whole song, and in Territories the lines were seen to fall on the drum hits. In songs with many changes of time, such as Cygnus X-1 and La Villa Strangiato, it was not checked by ear.
+
+The panes now keep the height their contents need when the window is small.
+
 ## 19 December 2026 · 0.1.5
 
 FFmpeg is now built here from its 8.0.4 source by `tools/build-ffmpeg.ps1`, under the LGPL, in place of the GPL build of 8.0.1 from gyan.dev. The two programs take 14 MB instead of 198 MB. The source goes on each GitHub release beside Setup.
@@ -38,9 +48,11 @@ Release build, 19 December 2026, Ian's desktop. Corpus: the 20 Rush songs, 10 GB
 
 | Step | Time |
 | --- | --- |
-| Import and analyze all 20 | 26.9 s |
+| Import and analyze all 20 | 28.3 s (26.9 s before beats were found) |
 | Export, measuring | 58.0 s |
 | Export, writing the FLAC | 205.9 s |
 | Export, checking it | 35.1 s |
 
 Command: `mix2do-cli mix --data <folder> <out.flac> <files...>`, with the automatic import thread count. The library and waveforms for it take 27 MB on disk. The app used 95 MB of memory with the mix open.
+
+Finding the beats of a song of 5 to 6 minutes takes about 0.5 s of one core. Drawing the timeline at 2560 x 760 with two songs takes 8.0 ms with bars and beats and 6.4 ms without.

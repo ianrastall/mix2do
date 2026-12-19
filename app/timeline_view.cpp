@@ -23,7 +23,8 @@ namespace mix2do::ui {
 
 namespace {
 
-constexpr double rulerHeight = 24;
+constexpr double timesHeight = 24;
+constexpr double barsHeight = 18;
 constexpr double gap = 4;
 constexpr double reach = 6;
 constexpr double pointRadius = 4;
@@ -75,7 +76,7 @@ TimelineView::TimelineView(MainViewModel& model, QWidget* parent)
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
     setAcceptDrops(true);
-    setMinimumHeight(220);
+    setMinimumHeight(180);
     connect(bar_, &QScrollBar::valueChanged, this, [this](int value) {
         scroll_ = value * scale_;
         update();
@@ -109,6 +110,11 @@ QSize TimelineView::sizeHint() const
 
 // ---- Places ----------------------------------------------------------------------------------
 
+double TimelineView::rulerHeight() const
+{
+    return timesHeight + (showBeats_ ? barsHeight : 0);
+}
+
 TimelineView::Lanes TimelineView::lanes() const
 {
     int rows = 1;
@@ -116,10 +122,10 @@ TimelineView::Lanes TimelineView::lanes() const
         rows = std::max(rows, s.row + 1);
     }
     const double bottom = height() - bar_->height();
-    const double room = bottom - rulerHeight;
+    const double room = bottom - rulerHeight();
     const double row = std::min(40.0, room * 0.35 / rows);
     const double strip = (room - rows * row - 3 * gap) / 2;
-    return { rulerHeight + gap, strip, bottom - rows * row, row };
+    return { rulerHeight() + gap, strip, bottom - rows * row, row };
 }
 
 QRectF TimelineView::songRect(const Entry& e) const
@@ -143,7 +149,7 @@ double TimelineView::volumeY(const Entry& e, const QRectF& r, qint64 local) cons
 
 TimelineView::Hit TimelineView::hitTest(const QPointF& p) const
 {
-    if (p.y() < rulerHeight) {
+    if (p.y() < rulerHeight()) {
         return { .part = Part::ruler };
     }
     if (p.y() >= lanes().sampleTop) {
@@ -196,6 +202,47 @@ TimelineView::Hit TimelineView::hitTest(const QPointF& p) const
     return {};
 }
 
+const Entry* TimelineView::songAt(qint64 frame) const
+{
+    const auto holds = [frame](const Entry& e) { return e.start <= frame && frame <= e.end; };
+    if (const Entry* e = model_.entry(model_.currentEntry()); e && holds(*e)) {
+        return e;
+    }
+    const auto& entries = model_.entries();
+    const auto at = std::find_if(entries.rbegin(), entries.rend(), holds);
+    return at == entries.rend() ? nullptr : &*at;
+}
+
+qint64 TimelineView::snapped(const Entry& e, qint64 local, Qt::KeyboardModifiers keys) const
+{
+    const BeatGrid* grid = snaps_ && !keys.testFlag(Qt::ShiftModifier) ? model_.beats(e.id) : nullptr;
+    return grid ? grid->snap(local, step_) : local;
+}
+
+qint64 TimelineView::snappedInMix(qint64 frame, Qt::KeyboardModifiers keys) const
+{
+    const Entry* e = songAt(frame);
+    return e ? std::clamp<qint64>(e->toMix(snapped(*e, frame - e->origin(), keys)), 0, model_.mixLength()) : frame;
+}
+
+void TimelineView::setShowsBeats(bool on)
+{
+    showBeats_ = on;
+    update();
+}
+
+void TimelineView::setSnaps(bool on)
+{
+    snaps_ = on;
+    update();
+}
+
+void TimelineView::setStep(BeatStep step)
+{
+    step_ = step;
+    update();
+}
+
 std::optional<qint64> TimelineView::cursorInCurrent() const
 {
     const Entry* e = model_.entry(model_.currentEntry());
@@ -218,10 +265,13 @@ void TimelineView::paintEvent(QPaintEvent*)
     }
     painter.fillRect(QRectF(0, l.sampleTop, width(), height() - l.sampleTop), palette().window());
     drawRuler(painter);
+    if (showBeats_) {
+        drawBars(painter);
+    }
 
     if (model_.entries().empty()) {
         painter.setPen(palette().color(QPalette::PlaceholderText));
-        painter.drawText(QRectF(0, rulerHeight, width(), l.sampleTop - rulerHeight), Qt::AlignCenter,
+        painter.drawText(QRectF(0, rulerHeight(), width(), l.sampleTop - rulerHeight()), Qt::AlignCenter,
             tr("Add songs from the library to the mix"));
     }
     if (model_.samples().empty()) {
@@ -244,7 +294,7 @@ void TimelineView::paintEvent(QPaintEvent*)
 
 void TimelineView::drawRuler(QPainter& painter)
 {
-    painter.fillRect(QRectF(0, 0, width(), rulerHeight), palette().window());
+    painter.fillRect(QRectF(0, 0, width(), rulerHeight()), palette().window());
     static constexpr double steps[] = { 0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600 };
     const double secondsPerPixel = scale_ / static_cast<double>(sampleRate);
     double step = steps[std::size(steps) - 1];
@@ -255,18 +305,138 @@ void TimelineView::drawRuler(QPainter& painter)
         }
     }
     const double stepFrames = step * static_cast<double>(sampleRate);
+    const QColor tick = faded(palette().color(QPalette::PlaceholderText), 0.7);
     QFont font = painter.font();
     font.setPointSizeF(font.pointSizeF() * 0.9);
     painter.save();
     painter.setFont(font);
     for (double k = std::max(0.0, std::floor(scroll_ / stepFrames)); x(k * stepFrames) < width(); ++k) {
         const double at = std::round(x(k * stepFrames)) + 0.5;
-        painter.setPen(palette().color(QPalette::Mid));
-        painter.drawLine(QPointF(at, rulerHeight - 8), QPointF(at, rulerHeight));
+        painter.setPen(tick);
+        painter.drawLine(QPointF(at, timesHeight - 8), QPointF(at, timesHeight));
         painter.setPen(palette().color(QPalette::PlaceholderText));
-        painter.drawText(QPointF(at + 4, rulerHeight - 8), formatTime(qRound64(k * stepFrames), step < 1));
+        painter.drawText(QPointF(at + 4, timesHeight - 8), formatTime(qRound64(k * stepFrames), step < 1));
     }
     painter.restore();
+}
+
+// The bar numbers of the song at each place, in the row under the times.
+void TimelineView::drawBars(QPainter& painter)
+{
+    std::vector<const Entry*> songs;
+    for (const Entry& e : model_.entries()) {
+        if (e.id != model_.currentEntry()) {
+            songs.push_back(&e);
+        }
+    }
+    if (const Entry* current = model_.entry(model_.currentEntry())) {
+        songs.push_back(current); // over the ones it overlaps
+    }
+    painter.save();
+    const QColor tick = faded(palette().color(QPalette::PlaceholderText), 0.7);
+    QFont font = painter.font();
+    font.setPointSizeF(font.pointSizeF() * 0.9);
+    painter.setFont(font);
+    const QFontMetricsF metrics(font);
+    const double room = metrics.horizontalAdvance(QStringLiteral("0000")) + 12;
+    for (size_t i = 0; i < songs.size(); ++i) {
+        const Entry* e = songs[i];
+        const double left = std::max(0.0, x(static_cast<double>(e->start)));
+        const double right = std::min<double>(width(), x(static_cast<double>(e->end)));
+        if (left >= right) {
+            continue;
+        }
+        const QRectF row(left, timesHeight, right - left, barsHeight);
+        painter.fillRect(row, palette().window());
+        const BeatGrid* grid = model_.beats(e->id);
+        if (!grid || grid->isEmpty()) {
+            continue;
+        }
+        painter.setClipRect(row);
+        // A number is left out where the bars of a song drawn over this one would cut it off.
+        double end = right;
+        for (size_t over = i + 1; over < songs.size(); ++over) {
+            if (songs[over]->start > e->start) {
+                end = std::min(end, std::max(left, x(static_cast<double>(songs[over]->start))));
+            }
+        }
+        const auto label = [&](double place, const QString& text) {
+            if (place + 4 + metrics.horizontalAdvance(text) <= end) {
+                painter.drawText(QPointF(place + 4, timesHeight + barsHeight - 5), text);
+            }
+        };
+        const double beat = 60.0 * static_cast<double>(sampleRate) / grid->bpm() / scale_; // pixels
+        const double bar = beat * grid->beatsInBar();
+        qint64 every = 1;
+        while (static_cast<double>(every) * bar < room) {
+            every *= 2;
+        }
+        const auto at = [&](double beats) { return std::round(x(grid->frameAt(beats) + static_cast<double>(e->origin()))) + 0.5; };
+        const qint64 first = grid->barAt(grid->beatAt(frameAt(left) - static_cast<double>(e->origin())));
+        for (qint64 number = every == 1 ? first : first - ((first - 1) % every + every) % every;; number += every) {
+            const double start = grid->barStart(number);
+            if (at(start) > right) {
+                break;
+            }
+            painter.setPen(tick);
+            painter.drawLine(QPointF(at(start), timesHeight + 2), QPointF(at(start), timesHeight + barsHeight));
+            painter.setPen(palette().color(e->id == model_.currentEntry() ? QPalette::Text : QPalette::PlaceholderText));
+            if (number > 0) {
+                label(at(start), QString::number(number));
+            }
+            for (int k = 1; every == 1 && beat >= 6 && k < grid->beatsInBar(); ++k) {
+                painter.setPen(tick);
+                painter.drawLine(QPointF(at(start + k), timesHeight + barsHeight - 5), QPointF(at(start + k), timesHeight + barsHeight));
+                if (beat >= room + 12 && number > 0) {
+                    painter.setPen(palette().color(QPalette::PlaceholderText));
+                    label(at(start + k), QStringLiteral("%1.%2").arg(number).arg(k + 1));
+                }
+            }
+        }
+        painter.setClipping(false);
+    }
+    painter.restore();
+}
+
+// Lines at the bars and beats, and at the steps while snapping, as far as there is room for them.
+void TimelineView::drawBeatLines(QPainter& painter, const Entry& e, const QRectF& r)
+{
+    constexpr double least = 8;
+    const BeatGrid* grid = model_.beats(e.id);
+    if (!grid || grid->isEmpty()) {
+        return;
+    }
+    const double left = std::max(0.0, r.left());
+    const double right = std::min<double>(width(), r.right());
+    const double beat = 60.0 * static_cast<double>(sampleRate) / grid->bpm() / scale_; // pixels
+    const QColor color = palette().color(QPalette::Text);
+    const auto origin = static_cast<double>(e.origin());
+    const auto line = [&](double beats, double strength) {
+        const double at = std::round(x(grid->frameAt(beats) + origin)) + 0.5;
+        painter.setPen(QPen(faded(color, strength), 1));
+        painter.drawLine(QPointF(at, r.top()), QPointF(at, r.bottom()));
+    };
+    if (beat * grid->beatsInBar() < least) {
+        return;
+    }
+    const double each = grid->length(step_);
+    for (qint64 bar = grid->barAt(grid->beatAt(frameAt(left) - origin));; ++bar) {
+        const double start = grid->barStart(bar);
+        if (x(grid->frameAt(start) + origin) > right) {
+            break;
+        }
+        if (snaps_ && each * beat >= least) {
+            for (int k = 1; k * each < grid->beatsInBar() - 0.01; ++k) {
+                if (std::abs(k * each - std::round(k * each)) > 0.01) {
+                    line(start + k * each, 0.10);
+                }
+            }
+        }
+        for (int k = 1; beat >= least && k < grid->beatsInBar(); ++k) {
+            line(start + k, 0.18);
+        }
+        line(start, 0.40);
+    }
 }
 
 void TimelineView::drawWave(QPainter& painter, const QRectF& clip, double middle, double half, bool sample, qsizetype index, const QColor& color)
@@ -311,6 +481,9 @@ void TimelineView::drawSong(QPainter& painter, const Entry& e, qsizetype index)
     painter.fillRect(r, faded(accent, current ? 0.30 : 0.14));
     drawWave(painter, r, r.center().y(), r.height() / 2 - 2, false, index,
         faded(current ? line : palette().color(QPalette::PlaceholderText), missing ? 0.35 : 1));
+    if (showBeats_) {
+        drawBeatLines(painter, e, r);
+    }
 
     // The fades, as curves over the parts that overlap the neighbours.
     painter.setRenderHint(QPainter::Antialiasing);
@@ -628,35 +801,44 @@ void TimelineView::setActive(const Hit& hit)
 
 void TimelineView::markAtCursor(Marker marker)
 {
-    const auto local = cursorInCurrent();
+    const auto cursor = cursorInCurrent();
     const quint64 id = model_.currentEntry();
-    if (!local) {
+    if (!cursor) {
         return;
     }
-    moveMarker(id, marker, *local);
+    const qint64 local = snapped(*model_.entry(id), *cursor);
+    moveMarker(id, marker, local);
     setActive({ .part = Part::marker, .id = id, .marker = marker });
     if (const Entry* e = model_.entry(id)) {
-        model_.seek(e->toMix(*local));
+        model_.seek(e->toMix(model_.transport().playing ? *cursor : local));
     }
 }
 
 void TimelineView::addVolumePointAtCursor()
 {
-    const auto local = cursorInCurrent();
+    const auto cursor = cursorInCurrent();
     const Entry* e = model_.entry(model_.currentEntry());
-    if (!local || !e) {
+    if (!cursor || !e) {
         return;
     }
+    const qint64 local = std::clamp<qint64>(snapped(*e, *cursor), 0, e->length);
     auto points = e->volume;
     const quint64 id = e->id;
-    const double gain = gainOf(volumeLevel(points, *local));
-    const auto place = std::ranges::lower_bound(points, *local, {}, &VolumePoint::at);
+    const double gain = gainOf(volumeLevel(points, local));
+    const auto place = std::ranges::lower_bound(points, local, {}, &VolumePoint::at);
     const auto index = static_cast<size_t>(place - points.begin());
-    if (place == points.end() || place->at != *local) {
-        points.insert(place, VolumePoint { *local, gain });
+    if (place == points.end() || place->at != local) {
+        points.insert(place, VolumePoint { local, gain });
         model_.setVolume(id, points);
     }
     setActive({ .part = Part::point, .id = id, .point = index });
+}
+
+void TimelineView::startBarAtCursor()
+{
+    if (const auto local = cursorInCurrent()) {
+        model_.setBarStart(model_.currentEntry(), *local);
+    }
 }
 
 void TimelineView::removeVolumePoint()
@@ -673,7 +855,7 @@ void TimelineView::removeVolumePoint()
     model_.setVolume(id, points);
 }
 
-void TimelineView::movePoint(const QPointF& p)
+void TimelineView::movePoint(const QPointF& p, Qt::KeyboardModifiers keys)
 {
     const Entry* e = model_.entry(drag_.id);
     if (!e || drag_.point >= e->volume.size()) {
@@ -686,7 +868,7 @@ void TimelineView::movePoint(const QPointF& p)
     const QRectF r = songRect(*e);
     const double unity = r.bottom() - levelOf(1) * r.height();
     const double level = std::abs(p.y() - unity) < 4 ? levelOf(1) : std::clamp((r.bottom() - p.y()) / r.height(), 0.0, 1.0);
-    points[i] = { std::clamp(qRound64(frameAt(p.x())) - e->origin(), low, std::max(low, high)), std::min(2.0, gainOf(level)) };
+    points[i] = { std::clamp(snapped(*e, qRound64(frameAt(p.x())) - e->origin(), keys), low, std::max(low, high)), std::min(2.0, gainOf(level)) };
     QToolTip::showText(mapToGlobal(p.toPoint()) + QPoint(12, 12), gainText(points[i].gain), this);
     model_.setVolume(drag_.id, points);
 }
@@ -708,7 +890,7 @@ void TimelineView::mousePressEvent(QMouseEvent* event)
         setActive(hit.part == Part::point ? hit : Hit {});
         if (hit.id) {
             if (!model_.transport().playing) {
-                model_.seek(qRound64(frameAt(p.x())));
+                model_.seek(snappedInMix(qRound64(frameAt(p.x())), event->modifiers()));
             }
             emit menuRequested(event->globalPosition().toPoint());
         }
@@ -722,12 +904,12 @@ void TimelineView::mousePressEvent(QMouseEvent* event)
     switch (hit.part) {
     case Part::ruler:
         drag_ = hit;
-        model_.seek(qRound64(frameAt(p.x())));
+        model_.seek(snappedInMix(qRound64(frameAt(p.x())), event->modifiers()));
         break;
     case Part::none:
     case Part::song:
         if (!model_.transport().playing) {
-            model_.seek(qRound64(frameAt(p.x())));
+            model_.seek(snappedInMix(qRound64(frameAt(p.x())), event->modifiers()));
         }
         break;
     case Part::marker:
@@ -772,15 +954,18 @@ void TimelineView::mouseMoveEvent(QMouseEvent* event)
         return;
     }
     const qint64 moved = qRound64((p.x() - pressed_.x()) * scale_);
+    const Qt::KeyboardModifiers keys = event->modifiers();
     switch (drag_.part) {
     case Part::ruler:
-        model_.seek(qRound64(frameAt(p.x())));
+        model_.seek(snappedInMix(qRound64(frameAt(p.x())), keys));
         break;
     case Part::marker:
-        moveMarker(drag_.id, drag_.marker, grabbed_ + moved);
+        if (const Entry* e = model_.entry(drag_.id)) {
+            moveMarker(drag_.id, drag_.marker, snapped(*e, grabbed_ + moved, keys));
+        }
         break;
     case Part::point:
-        movePoint(p);
+        movePoint(p, keys);
         break;
     case Part::fade:
         if (const Entry* e = model_.entry(drag_.id)) {
@@ -794,16 +979,18 @@ void TimelineView::mouseMoveEvent(QMouseEvent* event)
         }
         break;
     case Part::sampleBody:
-        model_.moveSample(drag_.id, std::max<qint64>(0, grabbed_ + moved));
+        model_.moveSample(drag_.id, snappedInMix(std::max<qint64>(0, grabbed_ + moved), keys));
         break;
     case Part::sampleStart:
         if (const Sample* s = model_.sample(drag_.id)) {
-            model_.trimSample(drag_.id, grabbed_ + moved, s->trimOut);
+            const qint64 origin = s->start - s->trimIn; // stays where it is
+            model_.trimSample(drag_.id, snappedInMix(origin + grabbed_ + moved, keys) - origin, s->trimOut);
         }
         break;
     case Part::sampleEnd:
         if (const Sample* s = model_.sample(drag_.id)) {
-            model_.trimSample(drag_.id, s->trimIn, grabbed_ + moved);
+            const qint64 origin = s->start - s->trimIn;
+            model_.trimSample(drag_.id, s->trimIn, snappedInMix(origin + grabbed_ + moved, keys) - origin);
         }
         break;
     default:
@@ -834,7 +1021,7 @@ void TimelineView::mouseDoubleClickEvent(QMouseEvent* event)
         return;
     }
     // Add a volume point where the mouse is, and let it be dragged at once.
-    const qint64 at = std::clamp<qint64>(qRound64(frameAt(p.x())) - e->origin(), 0, e->length);
+    const qint64 at = std::clamp<qint64>(snapped(*e, qRound64(frameAt(p.x())) - e->origin(), event->modifiers()), 0, e->length);
     auto points = e->volume;
     const double gain = gainOf(volumeLevel(points, at));
     const auto place = std::ranges::lower_bound(points, at, {}, &VolumePoint::at);
@@ -847,7 +1034,7 @@ void TimelineView::mouseDoubleClickEvent(QMouseEvent* event)
     model_.beginGesture();
     model_.setVolume(drag_.id, points);
     setActive(drag_);
-    movePoint(p);
+    movePoint(p, event->modifiers());
 }
 
 void TimelineView::leaveEvent(QEvent*)
@@ -872,6 +1059,41 @@ void TimelineView::keyPressEvent(QKeyEvent* event)
     QWidget::keyPressEvent(event);
 }
 
+// Moves the last used volume point, as far as its neighbours let it.
+void TimelineView::placePoint(qint64 local)
+{
+    const Entry* e = model_.entry(active_.id);
+    auto points = e->volume;
+    const size_t i = active_.point;
+    const qint64 low = i ? points[i - 1].at + 1 : 0;
+    const qint64 high = i + 1 < points.size() ? points[i + 1].at - 1 : e->length;
+    points[i].at = std::clamp(local, low, std::max(low, high));
+    model_.setVolume(active_.id, points);
+}
+
+void TimelineView::nudgeToStep(bool forward)
+{
+    const Entry* e = model_.entry(active_.id);
+    const bool point = e && active_.part == Part::point && active_.point < e->volume.size();
+    const bool marker = e && active_.part == Part::marker;
+    const qint64 cursor = model_.transport().position;
+    // At the place where one song ends and another starts, going on means the other one.
+    const Entry* song = marker || point ? e : songAt(std::max<qint64>(0, cursor + (forward ? 2 : -2)));
+    const BeatGrid* grid = song ? model_.beats(song->id) : nullptr;
+    if (drag_.part != Part::none || !grid) {
+        return;
+    }
+    if (marker) {
+        moveMarker(song->id, active_.marker, grid->next(song->marker(active_.marker), step_, forward));
+        setScroll(scroll_);
+    } else if (point) {
+        placePoint(grid->next(song->volume[active_.point].at, step_, forward));
+    } else {
+        const qint64 to = song->toMix(grid->next(cursor - song->origin(), step_, forward));
+        model_.seek(std::clamp<qint64>(to, 0, model_.mixLength()));
+    }
+}
+
 void TimelineView::nudge(qint64 frames)
 {
     const Entry* e = model_.entry(active_.id);
@@ -882,12 +1104,7 @@ void TimelineView::nudge(qint64 frames)
         moveMarker(active_.id, active_.marker, e->marker(active_.marker) + frames);
         setScroll(scroll_);
     } else if (e && active_.part == Part::point && active_.point < e->volume.size()) {
-        auto points = e->volume;
-        const size_t i = active_.point;
-        const qint64 low = i ? points[i - 1].at + 1 : 0;
-        const qint64 high = i + 1 < points.size() ? points[i + 1].at - 1 : e->length;
-        points[i].at = std::clamp(points[i].at + frames, low, std::max(low, high));
-        model_.setVolume(active_.id, points);
+        placePoint(e->volume[active_.point].at + frames);
     } else {
         model_.seek(std::clamp<qint64>(model_.transport().position + frames, 0, model_.mixLength()));
     }
@@ -947,7 +1164,7 @@ void TimelineView::dropEvent(QDropEvent* event)
     for (const quint64 id : ids) {
         const Track* t = model_.track(id);
         if (t && t->sample) {
-            model_.addSample(id, qRound64(frame));
+            model_.addSample(id, snappedInMix(qRound64(frame), event->modifiers()));
         } else if (t) {
             songs.append(id);
         }

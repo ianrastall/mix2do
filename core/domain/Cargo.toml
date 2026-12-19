@@ -11,6 +11,7 @@ license.workspace = true
 cpal.workspace = true
 ebur128.workspace = true
 libflac-sys.workspace = true
+realfft.workspace = true
 rubato.workspace = true
 rusqlite.workspace = true
 serde_json.workspace = true

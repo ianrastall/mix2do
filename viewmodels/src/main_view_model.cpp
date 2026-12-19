@@ -216,6 +216,7 @@ void MainViewModel::handle(const Event& event)
         return;
     case MIX_PEAKS_READY:
     case MIX_ANALYSIS_UPDATED:
+        std::erase_if(beats_, [&](const auto& known) { return known.second.track == event.track; });
         emit waveformsChanged();
         return;
     case MIX_PLAYBACK_STOPPED:
@@ -351,6 +352,7 @@ void MainViewModel::readProject()
         entry.fadeIn = e.fade_in;
         entry.fadeOut = e.fade_out;
         entry.volume.assign(e.volume, e.volume + e.volume_count);
+        entry.beats = e.beats;
         if (const Track* t = track(e.track)) {
             entry.title = t->title;
             entry.artist = t->artist;
@@ -377,6 +379,7 @@ void MainViewModel::readProject()
         canUndo_ = info.can_undo != 0;
         canRedo_ = info.can_redo != 0;
     });
+    std::erase_if(beats_, [this](const auto& known) { return !entry(known.first); });
     const bool gone = (currentEntry_ && !entry(currentEntry_)) || (currentSample_ && !sample(currentSample_));
     if (gone) {
         currentEntry_ = currentSample_ = 0;
@@ -625,6 +628,95 @@ void MainViewModel::setVolume(quint64 entry, const std::vector<VolumePoint>& poi
 {
     if (core_) {
         edited(mix_set_volume(core_, entry, points.data(), points.size()));
+    }
+}
+
+const BeatGrid* MainViewModel::beats(quint64 id) const
+{
+    const auto at = std::ranges::find(entries_, id, &Entry::id);
+    if (!core_ || !project_ || at == entries_.end()) {
+        return nullptr;
+    }
+    const BeatSettings& now = at->beats;
+    const auto known = beats_.find(id);
+    if (known != beats_.end()) {
+        const BeatSettings& then = known->second.settings;
+        if (then.bpm == now.bpm && then.scale == now.scale && then.anchor == now.anchor && then.bar == now.bar) {
+            return known->second.grid.get();
+        }
+    }
+    MixBeats* raw = nullptr;
+    const int64_t* places = nullptr;
+    size_t count = 0, firstBar = 0;
+    double bpm = 0;
+    std::unique_ptr<BeatGrid> grid;
+    if (mix_beats_read(core_, project_.get(), static_cast<size_t>(at - entries_.begin()), &raw, &places, &count, &firstBar, &bpm)
+        == MIX_OK) {
+        const native::Beats owned(raw);
+        grid = std::make_unique<BeatGrid>(
+            std::vector<qint64>(places, places + count), static_cast<qsizetype>(firstBar), now.bar, bpm);
+    }
+    return (beats_[id] = { at->track, now, std::move(grid) }).grid.get();
+}
+
+void MainViewModel::setBeats(quint64 entry, const BeatSettings& settings)
+{
+    if (core_) {
+        edited(mix_set_beats(core_, entry, &settings));
+    }
+}
+
+void MainViewModel::setSteady(quint64 id, bool steady)
+{
+    const Entry* e = entry(id);
+    if (!e || steady == (e->beats.bpm > 0)) {
+        return;
+    }
+    const BeatGrid* grid = beats(id);
+    BeatSettings settings = e->beats;
+    settings.bpm = !steady ? 0 : grid && !grid->isEmpty() ? std::round(grid->bpm() * 100) / 100 : 120;
+    setBeats(id, settings);
+}
+
+void MainViewModel::setTempo(quint64 id, double bpm)
+{
+    if (const Entry* e = entry(id)) {
+        BeatSettings settings = e->beats;
+        settings.bpm = std::clamp(bpm, 20.0, 400.0);
+        setBeats(id, settings);
+    }
+}
+
+void MainViewModel::scaleTempo(quint64 id, bool twice)
+{
+    const Entry* e = entry(id);
+    if (!e) {
+        return;
+    }
+    BeatSettings settings = e->beats;
+    if (settings.bpm > 0) {
+        settings.bpm = std::clamp(settings.bpm * (twice ? 2 : 0.5), 20.0, 400.0);
+    } else {
+        settings.scale = std::clamp(settings.scale + (twice ? 1 : -1), -2, 2);
+    }
+    setBeats(id, settings);
+}
+
+void MainViewModel::setBarStart(quint64 id, qint64 local)
+{
+    if (const Entry* e = entry(id)) {
+        BeatSettings settings = e->beats;
+        settings.anchor = std::clamp<qint64>(local, 0, e->length);
+        setBeats(id, settings);
+    }
+}
+
+void MainViewModel::setBeatsInBar(quint64 id, int count)
+{
+    if (const Entry* e = entry(id)) {
+        BeatSettings settings = e->beats;
+        settings.bar = std::clamp(count, 1, 16);
+        setBeats(id, settings);
     }
 }
 

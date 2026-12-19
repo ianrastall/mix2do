@@ -11,7 +11,9 @@ use std::ptr;
 use std::sync::Arc;
 
 use mixcore::library::{TrackKind, TrackRecord};
-use mixcore::model::{Fade, FadePoint, FadeShape, Layout, Marker, Project, VolumePoint, volume_at};
+use mixcore::model::{
+    BeatSettings, Beats, Fade, FadePoint, FadeShape, Layout, Marker, Project, VolumePoint, volume_at,
+};
 use mixcore::{Core, CoreConfig, CoreError, Event, Result};
 
 const OK: i32 = 0;
@@ -93,6 +95,15 @@ impl From<&Fade> for MixFade {
 }
 
 #[repr(C)]
+#[derive(Clone, Copy)]
+pub struct MixBeatSettings {
+    bpm: f64,
+    scale: i32,
+    anchor: i64,
+    bar: i32,
+}
+
+#[repr(C)]
 pub struct MixEntry {
     id: u64,
     track: u64,
@@ -106,6 +117,7 @@ pub struct MixEntry {
     fade_out: MixFade,
     volume: *const MixVolumePoint,
     volume_count: usize,
+    beats: MixBeatSettings,
 }
 
 #[repr(C)]
@@ -157,6 +169,7 @@ pub struct MixCore(Core);
 /// Each track with the file that is played for it.
 pub struct MixLibrary(Vec<(TrackRecord, String)>);
 pub struct MixText(String);
+pub struct MixBeats(Beats);
 pub struct MixProject {
     project: Project,
     layout: Layout,
@@ -440,6 +453,12 @@ pub unsafe extern "C" fn mix_project_entry(project: *const MixProject, index: us
                 fade_out: (&e.fade_out).into(),
                 volume: p.volumes[index].as_ptr(),
                 volume_count: p.volumes[index].len(),
+                beats: MixBeatSettings {
+                    bpm: e.beats.bpm,
+                    scale: e.beats.scale,
+                    anchor: e.beats.anchor.unwrap_or(-1),
+                    bar: e.beats.bar,
+                },
             },
         )?;
         Ok(OK)
@@ -563,6 +582,39 @@ pub unsafe extern "C" fn mix_draw(
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn mix_beats_read(
+    core: *const MixCore,
+    project: *const MixProject,
+    index: usize,
+    out: *mut *mut MixBeats,
+    places: *mut *const i64,
+    count: *mut usize,
+    first_bar: *mut usize,
+    bpm: *mut f64,
+) -> i32 {
+    guard(|| unsafe {
+        let entry =
+            get(project)?.project.playlist.get(index).ok_or_else(|| CoreError::invalid("no such playlist row"))?;
+        let Some(beats) = get(core)?.0.beats_if_ready(entry) else { return Ok(PENDING) };
+        let beats = Box::new(MixBeats(beats));
+        put(places, beats.0.places.as_ptr())?;
+        put(count, beats.0.places.len())?;
+        put(first_bar, beats.0.first_bar)?;
+        put(bpm, beats.0.bpm)?;
+        put(out, Box::into_raw(beats))?;
+        Ok(OK)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mix_beats_free(beats: *mut MixBeats) {
+    if !beats.is_null() {
+        // SAFETY: from mix_beats_read, freed once.
+        drop(unsafe { Box::from_raw(beats) });
+    }
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn mix_insert(
     core: *const MixCore,
     at: usize,
@@ -642,6 +694,17 @@ pub unsafe extern "C" fn mix_set_volume(
         with(core, |c| {
             let points = list(points, count)?.iter().map(|p| VolumePoint { at: p.at, gain: p.gain }).collect();
             c.edit(|d| d.set_volume(id, points))
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mix_set_beats(core: *const MixCore, id: u64, settings: *const MixBeatSettings) -> i32 {
+    unsafe {
+        with(core, |c| {
+            let s = get(settings)?;
+            let anchor = (s.anchor >= 0).then_some(s.anchor);
+            c.edit(|d| d.set_beats(id, BeatSettings { bpm: s.bpm, scale: s.scale, anchor, bar: s.bar }))
         })
     }
 }

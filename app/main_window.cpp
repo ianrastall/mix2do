@@ -22,9 +22,11 @@
 
 #include <QAbstractButton>
 #include <QAction>
+#include <QActionGroup>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QCloseEvent>
+#include <QComboBox>
 #include <QDragEnterEvent>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -59,6 +61,9 @@ constexpr char16_t glyphZoomIn = 0xE8A3;
 constexpr char16_t glyphZoomOut = 0xE71F;
 constexpr char16_t glyphWhole = 0xE9A6;
 const QString levelKey = QStringLiteral("audio/levelSongs");
+const QString snapKey = QStringLiteral("beats/snap");
+const QString stepKey = QStringLiteral("beats/step");
+const QString showBeatsKey = QStringLiteral("beats/show");
 const QString geometryKey = QStringLiteral("window/geometry");
 const QString docksKey = QStringLiteral("window/docks");
 
@@ -69,6 +74,7 @@ ads::CDockWidget* pane(ads::CDockManager& manager, const QString& name, const QS
     contents->setBackgroundRole(QPalette::Window);
     contents->setAutoFillBackground(true);
     dock->setWidget(contents, ads::CDockWidget::ForceNoScrollArea);
+    dock->setMinimumSizeHintMode(ads::CDockWidget::MinimumSizeHintFromContent);
     return dock;
 }
 
@@ -150,6 +156,7 @@ MainWindow::MainWindow(MainViewModel& model, bool persistent, QWidget* parent)
         finishClosing();
     });
     connect(timeline_, &TimelineView::activeChanged, this, &MainWindow::refreshCommands);
+    connect(inspector_, &Inspector::barStartWanted, timeline_, &TimelineView::startBarAtCursor);
 
     resize(1280, 800);
     if (const QScreen* screen = QGuiApplication::primaryScreen()) {
@@ -359,6 +366,8 @@ void MainWindow::buildMenus()
     full->setCheckable(true);
     connect(view, &QMenu::aboutToShow, full, [this, full] { full->setChecked(isFullScreen()); });
 
+    buildBeatCommands(edit, view);
+
     QMenu* playback = menuBar()->addMenu(tr("&Playback"));
     play_ = command(playback, tr("&Play"), QKeySequence(Qt::Key_Space), [this] {
         if (model_.transport().playing) {
@@ -386,6 +395,55 @@ void MainWindow::buildMenus()
     command(help, tr("&About %1").arg(titania::identity().name), {}, [this] { titania::showAbout(this); });
 }
 
+void MainWindow::buildBeatCommands(QMenu* edit, QMenu* view)
+{
+    edit->addSeparator();
+    snap_ = command(edit, tr("&Snap to the beat"), QKeySequence(Qt::Key_S), [this] { keepBeatSettings(); });
+    snap_->setIconText(tr("Snap"));
+    snap_->setCheckable(true);
+    snap_->setToolTip(tr("Snap to the beat (S)\nHold Shift while dragging or clicking to place freely"));
+    connect(snap_, &QAction::toggled, this, [this](bool on) {
+        timeline_->setSnaps(on);
+        if (on) {
+            showBeats_->setChecked(true); // so it can be seen what things snap to
+        }
+    });
+    QMenu* steps = edit->addMenu(tr("S&nap to"));
+    steps_ = new QActionGroup(this);
+    const QStringList names = beatStepNames();
+    for (int i = 0; i < names.size(); ++i) {
+        QAction* action = command(steps, names[i], {}, [this] { keepBeatSettings(); });
+        action->setCheckable(true);
+        action->setData(i);
+        steps_->addAction(action);
+        connect(action, &QAction::toggled, this, [this, i](bool on) {
+            if (on) {
+                timeline_->setStep(static_cast<BeatStep>(i));
+                if (step_) {
+                    step_->setCurrentIndex(i);
+                }
+            }
+        });
+    }
+    steps_->actions().at(static_cast<int>(timeline_->step()))->setChecked(true);
+
+    view->insertSeparator(zoomIn_);
+    showBeats_ = new QAction(tr("&Bars and beats"), this);
+    showBeats_->setCheckable(true);
+    showBeats_->setChecked(timeline_->showsBeats());
+    view->insertAction(view->actions().at(view->actions().indexOf(zoomIn_) - 1), showBeats_);
+    connect(showBeats_, &QAction::toggled, timeline_, &TimelineView::setShowsBeats);
+    connect(showBeats_, &QAction::triggered, this, &MainWindow::keepBeatSettings);
+}
+
+void MainWindow::keepBeatSettings()
+{
+    if (persistent_) {
+        titania::writeSettings({ { snapKey, snap_->isChecked() }, { stepKey, static_cast<int>(timeline_->step()) },
+            { showBeatsKey, showBeats_->isChecked() } });
+    }
+}
+
 void MainWindow::buildSongMenu()
 {
     const auto mark = [this](const QString& text, Qt::Key key, Marker marker) {
@@ -406,6 +464,12 @@ void MainWindow::buildSongMenu()
     nudgeBy(tr("10 ms right"), QKeySequence(Qt::Key_Right), 10);
     nudgeBy(tr("100 ms left"), QKeySequence(Qt::SHIFT | Qt::Key_Left), -100);
     nudgeBy(tr("100 ms right"), QKeySequence(Qt::SHIFT | Qt::Key_Right), 100);
+    for (const bool forward : { false, true }) {
+        QAction* action = command(nudge, forward ? tr("To the next line of the snapping step") : tr("To the last line of the snapping step"),
+            QKeySequence(Qt::CTRL | (forward ? Qt::Key_Right : Qt::Key_Left)), [this, forward] { timeline_->nudgeToStep(forward); });
+        action->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+        timeline_->addAction(action);
+    }
     songMenu_->addSeparator();
 
     addPoint_ = command(songMenu_, tr("Add a &volume point at the cursor"), QKeySequence(Qt::Key_V), [this] { timeline_->addVolumePointAtCursor(); });
@@ -421,6 +485,21 @@ void MainWindow::buildSongMenu()
         for (int shape = 0; shape < shapes.size(); ++shape) {
             command(menu, shapes[shape], {}, [this, fadeIn, shape] { model_.setFadeShape(model_.currentEntry(), fadeIn, shape); });
         }
+    }
+    songMenu_->addSeparator();
+
+    beats_ = songMenu_->addMenu(tr("&Beats"));
+    atCursor_.append(command(beats_, tr("Start a &bar at the cursor"), QKeySequence(Qt::Key_B), [this] { timeline_->startBarAtCursor(); }));
+    beats_->addSeparator();
+    command(beats_, tr("&Halve the tempo"), {}, [this] { model_.scaleTempo(model_.currentEntry(), false); });
+    command(beats_, tr("&Double the tempo"), {}, [this] { model_.scaleTempo(model_.currentEntry(), true); });
+    beats_->addSeparator();
+    auto* source = new QActionGroup(this);
+    followSong_ = command(beats_, tr("&Follow the song"), {}, [this] { model_.setSteady(model_.currentEntry(), false); });
+    steady_ = command(beats_, tr("&Steady tempo"), {}, [this] { model_.setSteady(model_.currentEntry(), true); });
+    for (QAction* action : { followSong_, steady_ }) {
+        action->setCheckable(true);
+        source->addAction(action);
     }
     songMenu_->addSeparator();
 
@@ -456,6 +535,18 @@ void MainWindow::buildToolBar()
             button->setMinimumWidth(button->sizeHint().width()); // the next one stays put when this one says Stop
         }
     }
+    bar->addSeparator();
+    bar->addAction(snap_);
+    step_ = new QComboBox(bar);
+    step_->setAccessibleName(tr("Snap to"));
+    step_->setToolTip(tr("The step to snap to"));
+    step_->addItems(beatStepNames());
+    step_->setCurrentIndex(static_cast<int>(timeline_->step()));
+    step_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    step_->setMaxVisibleItems(static_cast<int>(step_->count()));
+    step_->setFocusPolicy(Qt::TabFocus);
+    bar->addWidget(step_);
+    connect(step_, &QComboBox::activated, this, [this](int index) { steps_->actions().at(index)->trigger(); });
     bar->addSeparator();
     bar->addActions({ undo_, redo_ });
     bar->addSeparator();
@@ -506,6 +597,8 @@ void MainWindow::refreshCommands()
     for (QAction* action : std::as_const(fades_)) {
         action->setEnabled(song);
     }
+    beats_->menuAction()->setEnabled(song);
+    (song && at->beats.bpm > 0 ? steady_ : followSong_)->setChecked(true);
     const bool chosen = library_->selectionModel()->hasSelection();
     addToMix_->setEnabled(ready && chosen);
     removeTracks_->setEnabled(ready && chosen);
@@ -771,6 +864,9 @@ void MainWindow::restoreSaved()
         }
         const QVariantMap saved = load->future().takeResult();
         model_.setLevelSongs(saved.value(levelKey).toBool());
+        steps_->actions().at(std::clamp<qsizetype>(saved.value(stepKey).toInt(), 0, steps_->actions().size() - 1))->setChecked(true);
+        showBeats_->setChecked(saved.value(showBeatsKey).toBool());
+        snap_->setChecked(saved.value(snapKey).toBool());
         if (const auto geometry = saved.value(geometryKey).toByteArray(); !geometry.isEmpty()) {
             restoreGeometry(geometry);
         }
@@ -779,7 +875,7 @@ void MainWindow::restoreSaved()
         }
         layoutReady_ = true;
     });
-    load->setFuture(titania::readSettings({ { levelKey, true }, { geometryKey, QByteArray() }, { docksKey, QByteArray() } }));
+    load->setFuture(titania::readSettings({ { levelKey, true }, { snapKey, false }, { stepKey, static_cast<int>(BeatStep::quarter) }, { showBeatsKey, true }, { geometryKey, QByteArray() }, { docksKey, QByteArray() } }));
 }
 
 void MainWindow::saveAndStop()

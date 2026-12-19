@@ -1,5 +1,6 @@
 #pragma once
 
+#include <mix2do/beat_grid.hpp>
 #include <mix2do/core.hpp>
 
 #include <QHash>
@@ -11,7 +12,9 @@
 #include <QTimer>
 
 #include <functional>
+#include <memory>
 #include <span>
+#include <unordered_map>
 #include <vector>
 
 namespace mix2do {
@@ -37,6 +40,7 @@ struct Track {
 
 using VolumePoint = MixVolumePoint;
 using Fade = MixFade;
+using BeatSettings = MixBeatSettings;
 enum class Marker { in = MIX_IN, intro = MIX_INTRO, outro = MIX_OUTRO, out = MIX_OUT };
 
 struct Entry {
@@ -48,6 +52,7 @@ struct Entry {
     double gainDb = 0;
     Fade fadeIn {}, fadeOut {};
     std::vector<VolumePoint> volume;
+    BeatSettings beats {};
     QString title, artist;
 
     [[nodiscard]] qint64 marker(Marker m) const { return markers[static_cast<int>(m)]; }
@@ -128,6 +133,19 @@ public:
     void setFade(quint64 entry, bool fadeIn, const Fade& fade);
     void setFadeShape(quint64 entry, bool fadeIn, int shape);
     void setVolume(quint64 entry, const std::vector<VolumePoint>& points);
+
+    // A song's beats, in its own time. Null while they are not known: waveformsChanged() follows
+    // when they are. An empty grid when no beat was found.
+    [[nodiscard]] const BeatGrid* beats(quint64 entry) const;
+    // Follows the beats found in the song, or keeps the usual tempo of them steadily.
+    void setSteady(quint64 entry, bool steady);
+    // A steady tempo of `bpm`.
+    void setTempo(quint64 entry, double bpm);
+    // Doubles or halves the tempo.
+    void scaleTempo(quint64 entry, bool twice);
+    void setBarStart(quint64 entry, qint64 local);
+    void setBeatsInBar(quint64 entry, int beats);
+
     void addSample(quint64 track, qint64 at);
     void moveSample(quint64 sample, qint64 at);
     void trimSample(quint64 sample, qint64 trimIn, qint64 trimOut);
@@ -215,6 +233,7 @@ private:
     void run(const QString& title, std::function<int32_t(MixCore*)> work, std::function<void()> done = {});
     // Reports a failed edit and reads the mix again.
     void edited(int32_t status);
+    void setBeats(quint64 entry, const BeatSettings& settings);
     void setModified(bool modified);
     void readLibrary();
     void readProject();
@@ -237,6 +256,13 @@ private:
     QHash<quint64, qsizetype> trackIndex_;
     std::vector<Entry> entries_;
     std::vector<Sample> samples_;
+    // By entry, with the settings each was made from. Null: not known yet.
+    struct KnownBeats {
+        quint64 track;
+        BeatSettings settings;
+        std::unique_ptr<BeatGrid> grid;
+    };
+    mutable std::unordered_map<quint64, KnownBeats> beats_;
     qint64 length_ = 0;
     bool canUndo_ = false, canRedo_ = false;
     bool levelSongs_ = true, modified_ = false;

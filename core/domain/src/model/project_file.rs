@@ -5,14 +5,15 @@ use std::collections::HashSet;
 
 use serde_json::{Value, json};
 
+use super::beats::BeatSettings;
 use super::constraints;
 use super::fade::{Fade, FadePoint, FadeShape};
 use super::project::{Entry, Project, SampleClip, TrackId, VolumePoint};
 use crate::error::{CoreError, Result};
 
 const FORMAT_NAME: &str = "mix2do-project";
-/// 2: volume lines.
-const FORMAT_VERSION: i64 = 2;
+/// 2: volume lines. 3: beats.
+const FORMAT_VERSION: i64 = 3;
 
 fn fade_to_json(f: &Fade) -> Value {
     let points: Vec<Value> = f.points.iter().map(|p| json!([p.u, p.gain])).collect();
@@ -58,6 +59,12 @@ pub fn save_project(p: &Project, hash_of: impl Fn(TrackId) -> String) -> String 
                 "fade_in": fade_to_json(&e.fade_in),
                 "fade_out": fade_to_json(&e.fade_out),
                 "volume": e.volume.iter().map(|p| json!([p.at, p.gain])).collect::<Vec<_>>(),
+                "beats": json!({
+                    "bpm": e.beats.bpm,
+                    "scale": e.beats.scale,
+                    "anchor": e.beats.anchor,
+                    "bar": e.beats.bar,
+                }),
             })
         })
         .collect();
@@ -123,6 +130,21 @@ fn volume_from_json(entry: &Value) -> Result<Vec<VolumePoint>> {
         .collect()
 }
 
+/// Missing or unusable settings are the default ones.
+fn beats_from_json(entry: &Value, length: i64) -> BeatSettings {
+    let read = || {
+        let j = entry.get("beats")?;
+        let small = |key| j.get(key)?.as_i64().and_then(|v| i32::try_from(v).ok());
+        Some(BeatSettings {
+            bpm: j.get("bpm")?.as_f64()?,
+            scale: small("scale")?,
+            anchor: j.get("anchor").and_then(Value::as_i64),
+            bar: small("bar")?,
+        })
+    };
+    read().filter(|b| b.valid(length)).unwrap_or_default()
+}
+
 /// Entries whose track cannot be resolved are dropped (with a warning), along with their
 /// samples; the rest are repaired to obey every rule. Fails for a file that is not a Mix2DO
 /// project, or one saved by a newer version.
@@ -159,6 +181,7 @@ pub fn load_project(
             fade_in: fade_from_json(field(j, "fade_in")?, Fade::rising(FadeShape::EqualPower))?,
             fade_out: fade_from_json(field(j, "fade_out")?, Fade::falling(FadeShape::EqualPower))?,
             volume: volume_from_json(j)?,
+            beats: beats_from_json(j, int(j, "length")?),
         };
         kept.insert(e.id);
         p.playlist.push(e);

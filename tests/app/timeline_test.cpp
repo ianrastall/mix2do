@@ -17,17 +17,17 @@ using ui::TimelineView;
 namespace {
 
 // Sends the mouse the way a hand does: press, a few moves, release.
-void drag(QWidget& view, QPoint from, QPoint to, bool release = true)
+void drag(QWidget& view, QPoint from, QPoint to, bool release = true, Qt::KeyboardModifiers keys = {})
 {
     QTest::mouseMove(&view, from);
-    QTest::mousePress(&view, Qt::LeftButton, {}, from);
+    QTest::mousePress(&view, Qt::LeftButton, keys, from);
     for (int step = 1; step <= 4; ++step) {
         const QPoint at = from + (to - from) * step / 4;
-        QMouseEvent move(QEvent::MouseMove, at, view.mapToGlobal(at), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QMouseEvent move(QEvent::MouseMove, at, view.mapToGlobal(at), Qt::NoButton, Qt::LeftButton, keys);
         QApplication::sendEvent(&view, &move);
     }
     if (release) {
-        QTest::mouseRelease(&view, Qt::LeftButton, {}, to);
+        QTest::mouseRelease(&view, Qt::LeftButton, keys, to);
     }
 }
 
@@ -146,6 +146,81 @@ TEST_CASE("the intro is set where the cursor is, and the cursor stays in the mus
     CHECK(b.view.cursorInCurrent() == 6 * sampleRate);
     b.view.nudge(sampleRate / 100);
     CHECK(b.model.entry(second)->marker(Marker::intro) == 6 * sampleRate + sampleRate / 100);
+}
+
+TEST_CASE("while snapping is on, what is moved goes to the beat unless Shift is held")
+{
+    Bench b;
+    const quint64 id = b.model.entries()[0].id;
+    b.model.setTempo(id, 120); // a beat every half second from the start of the file
+    const auto outro = [&] { return b.model.entry(id)->marker(Marker::outro); };
+    const auto onLine = [](qint64 frame, qint64 step) { return frame % step == 0; };
+    constexpr qint64 beat = sampleRate / 2;
+    const auto dragOutro = [&](int by, Qt::KeyboardModifiers keys = {}) {
+        const int from = b.x(b.model.entry(id)->toMix(outro()));
+        drag(b.view, { from, firstUpper }, { from + by, firstUpper }, true, keys);
+    };
+
+    dragOutro(-37);
+    CHECK_FALSE(onLine(outro(), beat));
+    b.view.setSnaps(true);
+    b.view.setStep(BeatStep::quarter);
+    b.view.showWholeMix();
+    dragOutro(-50);
+    CHECK(onLine(outro(), beat));
+    b.view.setStep(BeatStep::bar);
+    b.view.showWholeMix();
+    dragOutro(-30);
+    CHECK(onLine(outro(), 4 * beat));
+    b.view.showWholeMix();
+    dragOutro(13, Qt::ShiftModifier);
+    CHECK_FALSE(onLine(outro(), beat));
+
+    // The cursor, by a click and by the keys.
+    b.view.showWholeMix();
+    b.view.setStep(BeatStep::sixteenth);
+    QTest::mouseClick(&b.view, Qt::LeftButton, {}, { b.x(6 * sampleRate) + 5, 150 });
+    const auto cursor = [&] { return *b.view.cursorInCurrent(); };
+    REQUIRE(b.view.cursorInCurrent());
+    CHECK(onLine(cursor(), beat / 4));
+    const qint64 before = cursor();
+    b.view.nudgeToStep(true);
+    CHECK(cursor() == before + beat / 4);
+    b.view.nudgeToStep(false);
+    b.view.nudgeToStep(false);
+    CHECK(cursor() == before - beat / 4);
+
+    // A marker set where the cursor is, and then moved along the steps.
+    b.view.setStep(BeatStep::quarter);
+    b.model.seek(b.model.entry(id)->toMix(8 * sampleRate + 4000));
+    b.view.markAtCursor(Marker::outro);
+    CHECK(outro() == 8 * sampleRate);
+    CHECK(cursor() == 8 * sampleRate);
+    b.view.nudgeToStep(true);
+    CHECK(outro() == 8 * sampleRate + beat);
+
+    // A bar can start anywhere, and everything then snaps to that.
+    b.model.seek(b.model.entry(id)->toMix(5 * sampleRate + 7777));
+    b.view.startBarAtCursor();
+    b.view.setStep(BeatStep::bar);
+    b.model.seek(b.model.entry(id)->toMix(9 * sampleRate));
+    b.view.markAtCursor(Marker::outro);
+    CHECK(outro() == 9 * sampleRate + 7777);
+}
+
+TEST_CASE("bars and beats are drawn, and a whole mix of them draws quickly")
+{
+    Bench b;
+    b.view.setShowsBeats(false);
+    const QImage without = b.view.grab().toImage();
+    b.view.setShowsBeats(true);
+    b.model.setTempo(b.model.entries()[0].id, 400);
+    b.model.setTempo(b.model.entries()[1].id, 400);
+    CHECK(b.view.grab().toImage() != without);
+    QElapsedTimer clock;
+    clock.start();
+    b.view.grab();
+    CHECK(clock.elapsed() < 200);
 }
 
 TEST_CASE("a song whose file is gone says so in the timeline")

@@ -1,9 +1,9 @@
 //! Waveform summaries (`.peaks` files). Drawing reads only these, never audio.
 //!
-//! Format (little-endian), unchanged from the C++ core: "M2PK", u32 version (2), i64 frames,
+//! Format (little-endian): "M2PK", u32 version (3), i64 frames,
 //! u32 level count, per level (i64 block frames, u64 blocks), then each level's i16 data
 //! (per block: ch0 min, ch0 max, ch1 min, ch1 max), then u64 count and the f32 momentary
-//! loudness series (version 2 only).
+//! loudness series (from version 2), then u64 count and the i64 beats (from version 3).
 
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Write};
@@ -12,7 +12,7 @@ use std::path::Path;
 use crate::error::{CoreError, Result};
 
 const MAGIC: &[u8; 4] = b"M2PK";
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PeakLevel {
@@ -34,6 +34,8 @@ pub struct PeakData {
     pub levels: Vec<PeakLevel>,
     /// Momentary loudness every `LOUDNESS_HOP` frames. Empty in files from before version 2.
     pub momentary_lufs: Vec<f32>,
+    /// The place of every beat found, in frames. None in files from before version 3.
+    pub beats: Option<Vec<i64>>,
 }
 
 pub const FINE_BLOCK: i64 = 256;
@@ -93,6 +95,10 @@ impl PeakData {
         out.write_all(&(self.momentary_lufs.len() as u64).to_le_bytes()).map_err(cannot)?;
         let raw: Vec<u8> = self.momentary_lufs.iter().flat_map(|v| v.to_le_bytes()).collect();
         out.write_all(&raw).map_err(cannot)?;
+        let beats = self.beats.as_deref().unwrap_or_default();
+        out.write_all(&(beats.len() as u64).to_le_bytes()).map_err(cannot)?;
+        let raw: Vec<u8> = beats.iter().flat_map(|v| v.to_le_bytes()).collect();
+        out.write_all(&raw).map_err(cannot)?;
         out.flush().map_err(cannot)?;
         Ok(())
     }
@@ -136,6 +142,15 @@ impl PeakData {
             let mut raw = vec![0u8; n as usize * 4];
             r.inner.read_exact(&mut raw).map_err(|_| truncated(path))?;
             data.momentary_lufs = raw.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+        }
+        if version >= 3 {
+            let n = r.u64().map_err(|_| truncated(path))?;
+            if n > (1u64 << 24) {
+                return Err(corrupt(path));
+            }
+            let mut raw = vec![0u8; n as usize * 8];
+            r.inner.read_exact(&mut raw).map_err(|_| truncated(path))?;
+            data.beats = Some(raw.as_chunks::<8>().0.iter().map(|b| i64::from_le_bytes(*b)).collect());
         }
         Ok(data)
     }
@@ -244,6 +259,7 @@ impl PeakBuilder {
                 PeakLevel { block_frames: COARSE_BLOCK, data: coarse },
             ],
             momentary_lufs: Vec::new(),
+            beats: None,
         }
     }
 }
@@ -285,6 +301,7 @@ mod tests {
         b.add(&ramp(10000));
         let mut data = b.finish();
         data.momentary_lufs = vec![-14.0, -200.0, -23.5];
+        data.beats = Some(vec![480, 48_500]);
         data.save(&dir.path().join("t.peaks")).unwrap();
         assert_eq!(PeakData::load(&dir.path().join("t.peaks")).unwrap(), data);
 

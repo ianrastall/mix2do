@@ -6,7 +6,10 @@
 #include <QDoubleSpinBox>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QPushButton>
 #include <QSignalBlocker>
+#include <QSpinBox>
+#include <QVBoxLayout>
 
 #include <algorithm>
 
@@ -30,11 +33,19 @@ QLabel* titleLabel(QWidget* parent)
     return label;
 }
 
-QHBoxLayout* row(QWidget* page)
+QVBoxLayout* rows(QWidget* page)
 {
-    auto* layout = new QHBoxLayout(page);
+    auto* layout = new QVBoxLayout(page);
     layout->setContentsMargins(12, 8, 12, 8);
     layout->setSpacing(8);
+    return layout;
+}
+
+QHBoxLayout* row(QVBoxLayout* rows)
+{
+    auto* layout = new QHBoxLayout;
+    layout->setSpacing(8);
+    rows->addLayout(layout);
     return layout;
 }
 
@@ -76,19 +87,21 @@ Inspector::Inspector(MainViewModel& model, QWidget* parent)
     , model_(model)
 {
     auto* empty = new QWidget(this);
-    row(empty)->addWidget(plainLabel(empty, tr("Choose a song or sample to change it")));
+    row(rows(empty))->addWidget(plainLabel(empty, tr("Choose a song or sample to change it")));
     addWidget(empty);
     addWidget(songPage());
     addWidget(samplePage());
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     connect(&model_, &MainViewModel::currentChanged, this, &Inspector::refresh);
+    connect(&model_, &MainViewModel::waveformsChanged, this, &Inspector::refreshBeats);
     refresh();
 }
 
 QWidget* Inspector::songPage()
 {
     auto* page = new QWidget(this);
-    auto* layout = row(page);
+    auto* both = rows(page);
+    auto* layout = row(both);
     songTitle_ = titleLabel(page);
     layout->addWidget(songTitle_, 1);
     songPlace_ = plainLabel(page);
@@ -107,13 +120,66 @@ QWidget* Inspector::songPage()
     connect(songGain_, &QDoubleSpinBox::valueChanged, this, [this](double db) { model_.setGain(model_.currentEntry(), db); });
     connect(fadeIn_, &QComboBox::activated, this, [this](int shape) { model_.setFadeShape(model_.currentEntry(), true, shape); });
     connect(fadeOut_, &QComboBox::activated, this, [this](int shape) { model_.setFadeShape(model_.currentEntry(), false, shape); });
+    both->addLayout(beatRow(page));
     return page;
+}
+
+QHBoxLayout* Inspector::beatRow(QWidget* page)
+{
+    auto* layout = new QHBoxLayout;
+    layout->setSpacing(8);
+    const auto button = [&](const QString& text, const QString& tip, auto run) {
+        auto* b = new QPushButton(text, page);
+        b->setToolTip(tip);
+        connect(b, &QPushButton::clicked, this, run);
+        layout->addWidget(b);
+    };
+    beatSource_ = new QComboBox(page);
+    beatSource_->addItems({ tr("Follow the song"), tr("Steady tempo") });
+    beatSource_->setToolTip(tr("Follow the song: the beats found in it, also where it speeds up or slows down\nSteady tempo: beats at equal distances"));
+    auto* source = new QLabel(tr("&Beats"), page);
+    source->setBuddy(beatSource_);
+    layout->addWidget(source);
+    layout->addWidget(beatSource_);
+    layout->addSpacing(8);
+    tempo_ = spin(page, 0, 400, 0.1, tr(" BPM"));
+    tempo_->setDecimals(2);
+    tempo_->setToolTip(tr("A tempo typed here is kept steadily"));
+    addField(layout, tr("T&empo"), tempo_);
+    button(tr("Halve"), tr("Use half the tempo"), [this] { model_.scaleTempo(model_.currentEntry(), false); });
+    button(tr("Double"), tr("Use twice the tempo"), [this] { model_.scaleTempo(model_.currentEntry(), true); });
+    beatsInBar_ = new QSpinBox(page);
+    beatsInBar_->setRange(1, 16);
+    beatsInBar_->setKeyboardTracking(false);
+    addField(layout, tr("Beats in a ba&r"), beatsInBar_);
+    layout->addSpacing(8);
+    button(tr("Bar starts here"), tr("Start a bar at the cursor (B)"), [this] { emit barStartWanted(); });
+    layout->addStretch(1);
+    connect(beatSource_, &QComboBox::activated, this, [this](int steady) { model_.setSteady(model_.currentEntry(), steady == 1); });
+    connect(tempo_, &QDoubleSpinBox::valueChanged, this, [this](double bpm) { model_.setTempo(model_.currentEntry(), bpm); });
+    connect(beatsInBar_, &QSpinBox::valueChanged, this, [this](int count) { model_.setBeatsInBar(model_.currentEntry(), count); });
+    return layout;
+}
+
+void Inspector::refreshBeats()
+{
+    const Entry* e = model_.entry(model_.currentEntry());
+    if (!e) {
+        return;
+    }
+    const BeatGrid* grid = model_.beats(e->id);
+    beatSource_->setCurrentIndex(e->beats.bpm > 0 ? 1 : 0);
+    // The box shows this text at 0.
+    tempo_->setSpecialValueText(grid ? tr("None found") : tr("Not known yet"));
+    put(tempo_, grid ? grid->bpm() : 0);
+    const QSignalBlocker block(beatsInBar_);
+    beatsInBar_->setValue(e->beats.bar);
 }
 
 QWidget* Inspector::samplePage()
 {
     auto* page = new QWidget(this);
-    auto* layout = row(page);
+    auto* layout = row(rows(page));
     sampleTitle_ = titleLabel(page);
     layout->addWidget(sampleTitle_, 1);
     sampleGain_ = spin(page, -24, 12, 0.5, tr(" dB"));
@@ -142,6 +208,7 @@ void Inspector::refresh()
         put(songGain_, e->gainDb);
         fadeIn_->setCurrentIndex(MainViewModel::fadeShape(true, e->fadeIn));
         fadeOut_->setCurrentIndex(MainViewModel::fadeShape(false, e->fadeOut));
+        refreshBeats();
         setCurrentIndex(1);
     } else if (const Sample* s = model_.sample(model_.currentSample())) {
         sampleTitle_->setText(s->title);

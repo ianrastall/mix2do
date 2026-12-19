@@ -2,6 +2,7 @@
 //! and its peak file.
 
 pub mod analyzer;
+pub mod beats;
 pub mod decoder;
 pub mod hash;
 pub mod importer;

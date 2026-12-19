@@ -9,8 +9,9 @@ A desktop app for making continuous music mixes: a library, a playlist, and a ti
 3. In the timeline, drag a song's **Intro** and **Outro** lines in its upper half. A song's intro plays at the outro of the one before, so moving either moves everything after it. Drag a song's ends in its lower half to trim it. Songs themselves cannot be dragged.
 4. Double-click a song to add a point to its volume line. Drag the circle on a fade to bend it.
 5. Import sounds as samples and drop them on the lane under the songs.
-6. Press **Preview segue** to hear one song go into the next: it plays from 8 seconds before they overlap to 8 seconds after, then stops. **Previous segue** and **Next segue** step through the mix.
-7. Export to a 24-bit 96 kHz FLAC. The tracklist and cue sheet are saved beside it.
+6. Turn on **Snap** in the toolbar to make everything you drag, click or set go to the beat, and choose the step beside it: a bar, 1/2, 1/4, 1/8, 1/16, 1/32 or a triplet. Hold Shift to place something freely. See [Bars and beats](#bars-and-beats).
+7. Press **Preview segue** to hear one song go into the next: it plays from 8 seconds before they overlap to 8 seconds after, then stops. **Previous segue** and **Next segue** step through the mix.
+8. Export to a 24-bit 96 kHz FLAC. The tracklist and cue sheet are saved beside it.
 
 | Key | Does |
 | --- | --- |
@@ -20,10 +21,22 @@ A desktop app for making continuous music mixes: a library, a playlist, and a ti
 | I, O | Set the intro or outro at the cursor |
 | [, ] | Start or end the song at the cursor |
 | V | Add a volume point at the cursor |
+| S | Turn snapping to the beat on or off |
+| B | Start a bar at the cursor |
 | Left, Right | Move the last marker or volume point 10 ms (with Shift, 100 ms) |
+| Ctrl+Left, Ctrl+Right | Move it, or the cursor, to the next line of the snapping step |
 | Ctrl+wheel, Ctrl+0, Ctrl+1, Ctrl+2 | Zoom; the whole mix; the chosen song; its segue |
 
 Every song is leveled to -16 LUFS unless that is turned off in File > Settings. The mix is kept between runs without saving; **Save mix** writes it to a `.mix2do` file of its own.
+
+## Bars and beats
+
+Mix2DO finds the beats of a song when it is imported, and shows the song's bars under the times. The lines follow the song where it speeds up or slows down. When they are not right, choose the song and change them in the row under the timeline:
+
+- The bars start on the wrong beat: put the cursor on the first beat of a bar and press B. Hold Shift while clicking to put the cursor between the lines.
+- There are twice as many beats as there should be, or half as many: **Halve** or **Double**.
+- The song is in 3/4 or 7/4: change **Beats in a bar**.
+- The song has one exact tempo: choose **Steady tempo**, or type the tempo.
 
 ## Install
 
