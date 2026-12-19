@@ -1,0 +1,6 @@
+add_library(core STATIC src/version.cpp include/mix2do/version.hpp)
+set_target_properties(core PROPERTIES OUTPUT_NAME mix2docore POSITION_INDEPENDENT_CODE ON)
+target_include_directories(core PUBLIC include)
+target_include_directories(core PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}")
+configure_file(src/version_config.hpp.in version_config.hpp @ONLY)
+titania_set_warnings(core WARNINGS_AS_ERRORS)
