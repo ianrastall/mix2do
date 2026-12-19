@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Copies ffmpeg.exe, ffprobe.exe and the ffmpeg licence into third_party\ffmpeg\.
+    Copies ffmpeg.exe, ffprobe.exe, the ffmpeg licence and its list of libraries into third_party\ffmpeg\.
 .DESCRIPTION
     Mix2DO ships ffmpeg (see THIRD_PARTY.md). The binaries are not kept in git; the build, the
     tests and the installer all take them from third_party\ffmpeg\. By default
@@ -24,6 +24,11 @@ Copy-Item (Join-Path $bin 'ffmpeg.exe'), (Join-Path $bin 'ffprobe.exe') $dest -F
 
 $license = @(Join-Path $Source 'LICENSE'), @(Join-Path (Split-Path $bin -Parent) 'LICENSE') | Where-Object { Test-Path $_ } | Select-Object -First 1
 if ($license) { Copy-Item $license (Join-Path $dest 'LICENSE.txt') -Force }
+
+# The configuration and the version of every library in the build, for anyone who wants the source.
+$readme = Join-Path $Source 'README.txt'
+if (!(Test-Path $readme)) { throw "README.txt not found in $Source." }
+Copy-Item $readme $dest -Force
 
 $version = (& (Join-Path $dest 'ffmpeg.exe') -hide_banner -version | Select-Object -First 1)
 Set-Content (Join-Path $dest 'VERSION.txt') $version

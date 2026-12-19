@@ -50,7 +50,7 @@ int main(int argc, char* argv[])
         QStringLiteral("Mix2DO"),
         QStringLiteral("Titania.Mix2DO"),
         mix2do::MainViewModel::applicationVersion(),
-        QStringLiteral("MIT"),
+        QStringLiteral("Unlicense"),
     };
     titania::prepareProcess(identity);
     QApplication app(argc, argv);

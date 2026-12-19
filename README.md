@@ -27,7 +27,7 @@ Every song is leveled to -16 LUFS unless that is turned off in File > Settings. 
 
 ## Install
 
-Run `Mix2DOSetup.exe` on 64-bit Windows 10 (1809 or later) or Windows 11. Setup installs for the current user without administrator rights and adds **Mix2DO** to Start. To keep it on the taskbar, right-click the running icon and choose **Pin to taskbar**.
+Download `Mix2DOSetup.exe` from the [latest release](https://github.com/ianrastall/mix2do/releases/latest) and run it on 64-bit Windows 10 (1809 or later) or Windows 11. Setup installs for the current user without administrator rights and adds **Mix2DO** to Start. To keep it on the taskbar, right-click the running icon and choose **Pin to taskbar**.
 
 The CLI is installed beside the app:
 
@@ -47,4 +47,4 @@ ctest --preset windows-msvc-release
 .\installer\test.ps1
 ```
 
-`build\windows-msvc-release\bin` holds the app, the CLI, the C ABI DLL and the tests. Setup is written to `Mix2DOSetup.exe` in the repository root. See [architecture](docs/architecture.md), [handoff](HANDOFF.md) and [third-party dependencies](THIRD_PARTY.md). Mix2DO is licensed under the [MIT License](LICENSE).
+`build\windows-msvc-release\bin` holds the app, the CLI, the C ABI DLL and the tests. Setup is written to `Mix2DOSetup.exe` in the repository root. See [architecture](docs/architecture.md), [handoff](HANDOFF.md) and [third-party dependencies](THIRD_PARTY.md). Mix2DO's own code is in the public domain under [the Unlicense](LICENSE): use it for anything, with no conditions. The libraries and programs it ships with keep their own licenses.

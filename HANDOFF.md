@@ -1,5 +1,9 @@
 # Handoff
 
+## 19 December 2026 · 0.1.4
+
+Mix2DO's own code moves from the MIT License to the Unlicense. Setup now carries the license texts of everything in it, collected by `tools/collect-licenses.ps1`. The first release on GitHub.
+
 ## 19 December 2026 · 0.1.3
 
 Songs and samples whose file is gone are marked in the timeline, the playlist and the library while the app runs, with a message that lists them. The marks go when the files are back. Before, a missing file was mentioned only when a mix was opened.
