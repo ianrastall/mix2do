@@ -1,9 +1,36 @@
 # Handoff
 
+## 19 December 2026 · 0.1.3
+
+Songs and samples whose file is gone are marked in the timeline, the playlist and the library while the app runs, with a message that lists them. The marks go when the files are back. Before, a missing file was mentioned only when a mix was opened.
+
+Two faults fixed: a song imported again from its new place stayed silent until the next edit, and a song that could not be read once stayed silent until the app was restarted.
+
+## 19 December 2026 · 0.1.2
+
+A segue previewer on the toolbar and in the Playback menu. J and K now step through the segues; P previews the one into the chosen song.
+
+## 19 December 2026 · 0.1.1
+
+Reordering the playlist resets the intros and outros that meet a different song. Before, they kept places set for the old neighbour.
+
 ## 19 December 2026 · 0.1.0
 
-Created from the Titania template (titania-ui v0.7.1). The layers, tests and installer build; the app shows an empty main window with Settings and About.
+The first working version on Titania. See [the plan](docs/plan.md) for decisions and what is open, and [the architecture](docs/architecture.md) for how it fits together. It replaces the Jupiter Mix2DO 0.5.0 and opens its library and mixes (file format 1; this version writes format 2).
+
+The Rush songs in `D:\music-vid\rush-mix` carry a sample rate of 196,000 Hz, which is not a standard rate. Pitch and length are right. Copies at 192,000 Hz are in `D:\music-vid\rush-mix\24-192`. Whether the odd rate is what stopped MixMeister and Audacity has not been tested.
+
+Not verified: a long listening session, and dragging by hand in the installed app beyond the automated mouse tests.
 
 ## Performance
 
-Record Release timings here for every heavy path: the command, the corpus, the thread count, and before and after numbers.
+Release build, 19 December 2026, Ian's desktop. Corpus: the 20 Rush songs, 10 GB of 24-bit WAV, 19 at 196 kHz and one at 96 kHz; the mix is 142 minutes.
+
+| Step | Time |
+| --- | --- |
+| Import and analyze all 20 | 26.9 s |
+| Export, measuring | 58.0 s |
+| Export, writing the FLAC | 205.9 s |
+| Export, checking it | 35.1 s |
+
+Command: `mix2do-cli mix --data <folder> <out.flac> <files...>`, with the automatic import thread count. The library and waveforms for it take 27 MB on disk. The app used 95 MB of memory with the mix open.

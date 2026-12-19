@@ -1,3 +1,6 @@
 /build/
 /CMakeUserPresets.json
 /.vs/
+/target/
+/third_party/ffmpeg/
+/*Setup.exe

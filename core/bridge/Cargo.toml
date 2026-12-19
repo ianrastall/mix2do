@@ -1,0 +1,16 @@
+[package]
+name = "mix2do_bridge"
+description = "Mix2DO's internal C interface between the Rust core and the C++ view models (core/include/mix2do/core.h)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["staticlib"]
+test = false
+doctest = false
+
+[dependencies]
+mixcore.workspace = true

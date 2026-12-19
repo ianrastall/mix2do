@@ -1,0 +1,11 @@
+[package]
+name = "mix2do-cli"
+description = "Mix2DO's command line: import, mix and measure without the app."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+mixcore.workspace = true

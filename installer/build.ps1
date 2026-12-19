@@ -1,4 +1,4 @@
-# Builds build\installer\Mix2DOSetup.exe from the Release preset.
+# Builds Mix2DOSetup.exe in the repository root from the Release preset.
 # Run inside D:\titania\toolchain\Enter-Toolchain.ps1 after building windows-msvc-release.
 param([string] $Preset = 'windows-msvc-release')
 
@@ -7,9 +7,12 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $build = Join-Path $root "build\$Preset"
 
+# The Jupiter Mix2DO used the same install folder, so Setup runs its uninstaller first. Both keep their
+# library in D:\Mix2DO, which no uninstaller touches.
 & (Join-Path (Get-TitaniaUiRoot $build) 'tools\Build-TitaniaInstaller.ps1') @App `
     -BuildDir $build `
-    -Files @('Mix2DO.exe', 'mix2do-cli.exe') `
+    -Files @('Mix2DO.exe', 'qtadvanceddocking-qt6.dll', 'mix2do-cli.exe', 'ffmpeg') `
     -SetupIcon (Join-Path $root 'app\resources\app.ico') `
-    -OutputDir (Join-Path $root 'build\installer') `
+    -OutputDir $root `
+    -ReplacesAppId '3E4A4F8A-7218-48DE-AC55-279756288A53' -ReplacesName 'Mix2DO 0.5' `
     -Notices @((Join-Path $root 'LICENSE'), (Join-Path $root 'THIRD_PARTY.md'))

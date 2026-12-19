@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(Mix2DO VERSION 0.1.0 LANGUAGES C CXX)
+project(Mix2DO VERSION 0.1.3 LANGUAGES C CXX)
 
 # titania-ui at a pinned tag from GitHub. Set FETCHCONTENT_SOURCE_DIR_TITANIA_UI in a
 # user preset to build against a working copy instead. SOURCE_SUBDIR only populates it here, so the
@@ -15,12 +15,13 @@ FetchContent_MakeAvailable(titania_ui)
 include("${titania_ui_SOURCE_DIR}/cmake/TitaniaBuild.cmake")
 titania_configure_project()
 include(CTest)
+include(cmake/Cargo.cmake)
 
 add_subdirectory(core)
 add_subdirectory(core_c)
-add_subdirectory(cli)
 
 if(TITANIA_BUILD_GUI)
+    set(TITANIA_UI_DOCKING ON)
     add_subdirectory("${titania_ui_SOURCE_DIR}" "${titania_ui_BINARY_DIR}")
     add_subdirectory(viewmodels)
     add_subdirectory(app)
