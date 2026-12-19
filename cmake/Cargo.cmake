@@ -13,7 +13,7 @@ if(NOT CMAKE_MATCH_1 STREQUAL PROJECT_VERSION)
 endif()
 
 if(NOT EXISTS "${PROJECT_SOURCE_DIR}/third_party/ffmpeg/ffmpeg.exe")
-    message(FATAL_ERROR "ffmpeg is missing. Run tools\\get-ffmpeg.ps1 once.")
+    message(FATAL_ERROR "ffmpeg is missing. Run tools\\build-ffmpeg.ps1 once.")
 endif()
 
 set(MIX2DO_CARGO_TARGET_DIR "${CMAKE_BINARY_DIR}/cargo")

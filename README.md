@@ -38,8 +38,8 @@ The CLI is installed beside the app:
 ## Build
 
 ```powershell
-.\tools\get-ffmpeg.ps1   # once
 . D:\titania\toolchain\Enter-Toolchain.ps1
+.\tools\build-ffmpeg.ps1   # once; about five minutes
 cmake --preset windows-msvc-release
 cmake --build --preset windows-msvc-release
 ctest --preset windows-msvc-release

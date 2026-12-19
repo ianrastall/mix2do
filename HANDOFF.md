@@ -1,5 +1,11 @@
 # Handoff
 
+## 19 December 2026 · 0.1.5
+
+FFmpeg is now built here from its 8.0.4 source by `tools/build-ffmpeg.ps1`, under the LGPL, in place of the GPL build of 8.0.1 from gyan.dev. The two programs take 14 MB instead of 198 MB. The source goes on each GitHub release beside Setup.
+
+Compared on 55 generated files, from MP3 to video: the same length, format and tags, and the same sound to within -130 dBFS or exactly. Left out, because they need outside libraries or a network: tracker modules, game music, DASH and IMF packages, and network streams. None of them was in the app's list of file types. `core/domain/testdata` has a small file of each type that is, and the tests read them all.
+
 ## 19 December 2026 · 0.1.4
 
 Mix2DO's own code moves from the MIT License to the Unlicense. Setup now carries the license texts of everything in it, collected by `tools/collect-licenses.ps1`. The first release on GitHub.
